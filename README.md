@@ -10,6 +10,8 @@ In Fixer, open **Plugins → Plugin Manager → Add from GitHub**, paste `https:
 
 For a manual install, close Fixer and extract [MerchantRestock.zip](https://github.com/i16xaNe/MerchantRestock/releases/latest/download/MerchantRestock.zip) into your Fixer folder. Reopen Fixer and enable **Merchant Restock** under **Plugins**.
 
+[Changelog](CHANGELOG.md)
+
 ## Build
 
 Open the x64 Developer PowerShell for Visual Studio 2022 with MSVC and the Windows SDK installed. Pass the `POEFixer` folder from the [Fixer SDK example](https://github.com/POEFixer/ExamplePlugin/tree/84ac5ccfb3f9f06c259e38c684bf5d9b834e0204) to the build script.

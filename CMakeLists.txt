@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(MerchantRestock VERSION 1.0.0 LANGUAGES CXX RC)
+project(MerchantRestock VERSION 1.0.1 LANGUAGES CXX RC)
 if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
   message(FATAL_ERROR "Build with x64 MSVC and the Windows SDK.")
 endif()

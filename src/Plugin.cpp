@@ -21,7 +21,7 @@ void Manager::DrawUI(){
     catch(const std::exception& e){lastError=e.what();shop.stop(*ctx());}
 }
 }
-POEFIXER_PLUGIN_INFO("MerchantRestock","Merchant Restock","1.0.0","i16xaNe","View your Ange shop, scan listing prices and lower selected prices by a percentage or with poe.ninja suggestions for uniques.")
+POEFIXER_PLUGIN_INFO("MerchantRestock","Merchant Restock","1.0.1","i16xaNe","View your Ange shop, scan listing prices and lower selected prices by a percentage or with poe.ninja suggestions for uniques.")
 extern "C" PLUGIN_API PluginSDK::Plugin* CreatePlugin(){return new merchant::Manager;}
 extern "C" PLUGIN_API void DestroyPlugin(PluginSDK::Plugin* plugin){delete plugin;}
 

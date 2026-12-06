@@ -4,13 +4,20 @@
 #include <plugin_sdk/PluginUi.h>
 namespace merchant {
 using namespace std::chrono_literals;
-static std::optional<market::Price> reduced(const ShopRow& row,int percent,int floor,PluginSDK::PriceRates rates={}){
-    const int64_t hundredths=int64_t(row.current.amount)*(100LL-percent);
+static std::optional<market::Price> reduced(const ShopRow& row,int percent,int floor,PluginSDK::PriceRates rates={},Message* issue=nullptr){
     if(row.reserved || row.current.amount<=0 || percent<1 || percent>100)return {};
-    if(row.current.currency=="Divine Orb" && hundredths%100!=0){
-        if(!std::isfinite(rates.divineInChaos) || rates.divineInChaos<=0)return {};
-        const double original=double(row.current.amount)*rates.divineInChaos;
-        const double desired=double(hundredths)*rates.divineInChaos/100.0;
+    const int64_t hundredths=int64_t(row.current.amount)*(100LL-percent);
+    const bool divine=row.current.currency=="Divine Orb";
+    if(hundredths%100!=0 && (divine || row.current.currency=="Chaos Orb")){
+        const double requiredRate=divine?rates.divineInChaos:rates.exaltedInChaos;
+        if(!std::isfinite(requiredRate) || requiredRate<=0){
+            if(issue)*issue=divine?Message("Divine rate unavailable","Нет курса божественной сферы"):
+                                  Message("Exalted rate unavailable","Нет курса сферы возвышения");
+            return {};
+        }
+        const double sourceInChaos=divine?rates.divineInChaos:1.0;
+        const double original=row.current.amount*sourceInChaos;
+        const double desired=hundredths*sourceInChaos/100.0;
         double bestError=std::numeric_limits<double>::infinity();
         std::optional<market::Price> best;
         auto consider=[&](const char* currency,double unit){
@@ -21,7 +28,7 @@ static std::optional<market::Price> reduced(const ShopRow& row,int percent,int f
             if(error<bestError){bestError=error;best=market::Price{int(count),currency};}
         };
         consider("Exalted Orb",rates.exaltedInChaos);
-        consider("Chaos Orb",1.0);
+        if(divine)consider("Chaos Orb",1.0);
         return best;
     }
     const int amount=std::max(floor,static_cast<int>((hundredths+50)/100));
@@ -144,11 +151,11 @@ bool ShopOverlay::drawLots(const PluginSDK::Context& c,int floor,const Rect& cel
                 if(ImGui::IsItemHovered())ImGui::SetTooltip(tr(russian,"Estimate by item name. Rolls can affect its price.\n%s  %s","Оценка по названию предмета. Роллы могут влиять на цену.\n%s  %s"),
                     ninjaPrices.league.c_str(),ninjaPrices.generatedAt.c_str());
             }
-            auto target=reduced(row,percent,floor,rates);
+            Message discountIssue;
+            auto target=reduced(row,percent,floor,rates,&discountIssue);
             ImGui::TableSetColumnIndex(3);
             if(row.checked && target)ImGui::TextWrapped("%s",priceMessage(*target).get(russian).c_str());
-            else if(row.checked && row.current.currency=="Divine Orb" && int64_t(row.current.amount)*(100-percent)%100 &&
-                    !(std::isfinite(rates.divineInChaos) && rates.divineInChaos>0))ImGui::TextWrapped(tr(russian,"Divine rate unavailable","Нет курса божественной сферы"));
+            else if(row.checked && !discountIssue.empty())ImGui::TextWrapped("%s",discountIssue.get(russian).c_str());
             else ImGui::TextUnformatted("—");
             if(advice && advice->target){
                 ImGui::TextWrapped(tr(russian,"Suggested: %s","Рекомендация: %s"),priceMessage(*advice->target).get(russian).c_str());
@@ -186,7 +193,8 @@ bool ShopOverlay::drawLots(const PluginSDK::Context& c,int floor,const Rect& cel
             for(const auto* item:visible){
                 const auto& r=*item;
                 if(!selected(r))continue;
-                auto target=reduced(r,percent,floor,rates);
+                Message discountIssue;
+                std::optional<market::Price> target;
                 if(useNinja){
                     const auto advice=ninjaAdvice(ninjaPrices,r.cardRarity,r.englishName,r.lot,r.artName.empty()?r.copiedName:r.artName,r.current,floor,r.unidentified,excludedUniques);
                     if(!advice){
@@ -196,8 +204,9 @@ bool ShopOverlay::drawLots(const PluginSDK::Context& c,int floor,const Rect& cel
                         }
                     }
                     target=advice && advice->canLower?advice->target:std::nullopt;
-                }
+                }else target=reduced(r,percent,floor,rates,&discountIssue);
                 if(target)jobs.push_back({r.lot,r.current,*target,r.copiedKey,useNinja?ninjaPrices.league:std::string{}});
+                else if(!discountIssue.empty())report.push_back(listingName(r.lot)+" — "+discountIssue);
                 else report.push_back(listingName(r.lot)+(useNinja?Message(" — no recommendation below the current price"," — нет рекомендации ниже цены лота"):Message(" — no lower price available"," — нет допустимой меньшей цены")));
             }
             startBatch();startAction=!jobs.empty();status=startAction?Message("Checking the original price.","Проверяю исходную цену."):Message("No listings to reprice.","Нет лотов для переоценки.");
