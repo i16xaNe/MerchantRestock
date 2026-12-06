@@ -209,7 +209,8 @@ void drawUniqueCard(const UniqueArt& art, const std::string& price, const char* 
         ImGui::EndTooltip();
     }
 }
-void drawItemCard(const ShopRow& row, IconRenderer& icons, bool russian) {
+void drawItemCard(const ShopRow& row, IconRenderer& icons, bool russian,
+                  const std::vector<PriceEvent>& prices, int offset, HistoryTime now) {
     const float font = ImGui::GetFontSize();
     const float outer = std::min(font * 35, ImGui::GetMainViewport()->WorkSize.x - 12);
     if (outer < font * 5)
@@ -243,6 +244,28 @@ void drawItemCard(const ShopRow& row, IconRenderer& icons, bool russian) {
         if (separate)
             centered(base, theme.Text, width);
         ImGui::Separator();
+        if (row.age.firstSeen) {
+            const auto first = elapsedLabel(row.age.firstSeen, now, russian);
+            centered(tr(russian, "Observed in shop for ", "Наблюдается в лавке ") + first + " · " +
+                         localHistoryDate(row.age.firstSeen),
+                     theme.TextSecondary, width);
+            if (!prices.empty()) {
+                centered(tr(russian, "Price history", "История цен"), theme.Accent, width);
+                const int end = std::min(int(prices.size()), offset + historyPageSize);
+                for (int i = offset; i < end; ++i) {
+                    const auto& entry = prices[i];
+                    const auto value = entry.price.amount ? priceMessage(entry.price).get(russian)
+                                                          : tr(russian, "Price removed", "Цена снята");
+                    centered(localHistoryDate(entry.when) + "   " + value, theme.Text, width);
+                }
+                if (int(prices.size()) > historyPageSize)
+                    centered(std::to_string(offset + 1) + "–" + std::to_string(end) + "/" +
+                                 std::to_string(prices.size()) +
+                                 tr(russian, " · Shift + wheel", " · Shift + колесо"),
+                             theme.TextSecondary, width);
+            }
+            ImGui::Separator();
+        }
         if (!reference && !row.cardClass.empty()) {
             centered(row.cardClass, theme.TextSecondary, width);
             ImGui::Separator();
@@ -272,6 +295,16 @@ void drawItemCard(const ShopRow& row, IconRenderer& icons, bool russian) {
         } else if (!hasBody)
             centered(tr(russian, "Item stats unavailable.", "Нет данных о характеристиках."),
                      theme.TextSecondary, width);
+        if (!row.grantedSkills.empty()) {
+            ImGui::Separator();
+            centered(tr(russian, "Granted skills", "Даруемые умения"), theme.TextSecondary, width);
+            for (const auto& skill : row.grantedSkills) {
+                std::string text = skill.name;
+                if (skill.level > 0)
+                    text += tr(russian, " · Level ", " · Ур. ") + std::to_string(skill.level);
+                centered(text, theme.Text, width);
+            }
+        }
         if (reference && !reference->lore.empty() &&
             row.description.find(reference->lore) == std::string::npos) {
             ImGui::Separator();
@@ -285,7 +318,7 @@ void drawItemCard(const ShopRow& row, IconRenderer& icons, bool russian) {
             if (inserted)
                 it->second = readCoin(row.current.currency);
             const auto currency = currencyName(row.current.currency, russian);
-            const auto amount = std::to_string(row.current.amount) + "×";
+            const auto amount = market::amountText(row.current.amount) + "×";
             const float icon = it->second.empty() ? 0.f : font * 1.35f;
             const float priceWidth = ImGui::CalcTextSize(amount.c_str()).x +
                                      ImGui::CalcTextSize(currency.c_str()).x + 5 + (icon ? icon + 5 : 0);

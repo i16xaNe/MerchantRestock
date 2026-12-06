@@ -48,6 +48,7 @@ void ShopOverlay::updatePrices(bool checkConfigNow) {
 }
 void ShopOverlay::loadSettings(const std::filesystem::path& directory) {
     layout.load(directory);
+    history.configure(directory);
     blacklistFile = directory / "recommendation-blacklist.txt";
     settingsSaveFailed = !settings.load(directory);
     excludedUniques.clear();
@@ -80,26 +81,9 @@ void ShopOverlay::drawLanguage(const PluginSDK::Context& c) {
     int mode = settings.mode();
     if (PluginUi::Combo("##language", mode,
                         {tr(russian, "Follow Fixer", "Как в Fixer"), "English", "Русский"})) {
-        settingsSaveFailed = !settings.save(mode, settings.exaltedLimit());
+        settingsSaveFailed = !settings.save(mode);
         syncLanguage(c);
     }
-    if (settingsSaveFailed)
-        PluginUi::Hint(
-            tr(russian, "Check access to config/settings.json.", "Проверьте доступ к config/settings.json."));
-    PluginUi::EndCard();
-}
-void ShopOverlay::drawPricingSettings() {
-    PluginUi::BeginCard("exaltedLimitCard");
-    PluginUi::Heading(ICON_FA_SLIDERS, tr(russian, "Maximum Exalted per listing", "Максимум Exalted за лот"));
-    int limit = settings.exaltedLimit();
-    ImGui::BeginDisabled(!jobs.empty() || (current && !scanning));
-    ImGui::SetNextItemWidth(std::min(ImGui::GetContentRegionAvail().x, 8.f * ImGui::GetFontSize()));
-    if (ImGui::InputInt("##exaltedLimit", &limit, 0))
-        settingsSaveFailed = !settings.save(settings.mode(), std::max(0, limit));
-    ImGui::EndDisabled();
-    PluginUi::Hint(
-        tr(russian, "Above this limit, round down to whole Chaos. Set 0 to turn off Exalted prices.",
-           "Выше лимита цена округляется вниз в Chaos. Введите 0, чтобы отключить цены в Exalted."));
     if (settingsSaveFailed)
         PluginUi::Hint(
             tr(russian, "Check access to config/settings.json.", "Проверьте доступ к config/settings.json."));

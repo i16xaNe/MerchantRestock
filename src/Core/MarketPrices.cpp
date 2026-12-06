@@ -111,12 +111,21 @@ MarketPrices MarketPrices::load(const std::filesystem::path& directory, const Pr
         return {};
     }
 }
-TradeRates MarketPrices::tradeRates(int exaltedLimit) const {
+TradeRates MarketPrices::tradeRates() const {
     auto rate = [&](const char* name) {
         const auto it = currencies.find(name);
         return it == currencies.end() ? 0.0 : it->second;
     };
-    return {rate("divine orb"), rate("exalted orb"), exaltedLimit};
+    return {rate("divine orb"), rate("exalted orb")};
+}
+double MarketPrices::valueInChaos(const market::Price& price) const {
+    if (!validCurrencyRate(price.amount))
+        return 0;
+    if (price.currency == "Chaos Orb")
+        return price.amount;
+    const auto unit = currencies.find(lower(price.currency));
+    const auto value = unit == currencies.end() ? 0 : price.amount * unit->second;
+    return validCurrencyRate(value) ? value : 0;
 }
 std::string MarketPrices::displayPrice(double lowChaos, double highChaos) const {
     if (!std::isfinite(lowChaos) || lowChaos <= 0)
@@ -168,8 +177,8 @@ bool MarketPrices::matchesUniqueBase(const market::Lot& item, const std::string&
 const UniqueQuote* MarketPrices::findUnique(const market::Lot& item, const std::string& copiedName,
                                             const std::string& englishName) const {
     const auto base = lower(item.base);
-    for (const auto& name : {copiedName, item.name, englishName}) {
-        const auto key = lower(name);
+    for (const auto* name : {&copiedName, &item.name, &englishName}) {
+        const auto key = lower(*name);
         if (key.empty() || key == base)
             continue;
         auto found = items.find(key + " " + base);
@@ -183,7 +192,7 @@ const UniqueQuote* MarketPrices::findUnique(const market::Lot& item, const std::
 std::optional<PriceAdvice> priceAdvice(const MarketPrices& prices, int rarity, const std::string& englishName,
                                        const market::Lot& item, const std::string& copiedName,
                                        const market::Price& listed, int floor, bool unidentified,
-                                       const std::set<std::string>& excluded, int exaltedLimit) {
+                                       const std::set<std::string>& excluded) {
     if (rarity != 3 || prices.items.empty())
         return {};
     const auto unit = prices.currencies.find(lower(listed.currency));
@@ -196,20 +205,20 @@ std::optional<PriceAdvice> priceAdvice(const MarketPrices& prices, int rarity, c
     const bool aboveMarket = current > quote * (1 + 1e-6);
     if (quote <= 0 || (!unidentified && !aboveMarket))
         return {};
-    const auto trade = prices.tradeRates(exaltedLimit);
+    const auto trade = prices.tradeRates();
     const double limit = aboveMarket ? current * (1 - 1e-6) : std::numeric_limits<double>::infinity();
-    auto target = trade.listing(quote, limit, floor, listed.currency);
-    if (!isTradeCurrency(listed.currency) && unit != prices.currencies.end() &&
-        validCurrencyRate(unit->second)) {
+    bool missingRate = false;
+    auto target = trade.roundedListing(quote, limit, floor, &missingRate);
+    if ((!target || target->currency != "Divine Orb") && !isTradeCurrency(listed.currency) &&
+        unit != prices.currencies.end() && validCurrencyRate(unit->second)) {
         const double count = std::max(double(std::max(1, floor)), std::round(quote / unit->second));
         const double value = count * unit->second;
         if (count <= std::numeric_limits<int>::max() && value < limit &&
-            (!target ||
-             std::abs(value - quote) <=
-                 std::abs(target->amount * trade.inChaos(target->currency) - quote) + quote * 1e-6))
+            (!target || std::abs(value - quote) + quote * 1e-6 <
+                            std::abs(target->amount * trade.inChaos(target->currency) - quote)))
             target = market::Price{static_cast<int>(count), listed.currency};
     }
-    PriceAdvice advice{quote, aboveMarket && target.has_value(), target};
+    PriceAdvice advice{quote, aboveMarket && target.has_value(), target, missingRate && !target};
     return advice;
 }
 }

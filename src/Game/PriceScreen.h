@@ -28,6 +28,6 @@ inline DialogBands dialogBands(RECT panel) {
 Image capture(HWND game, RECT dialog);
 Image captureExact(HWND game, RECT region);
 
-Reading read(const Image& image, RECT dialog, bool russian, bool menu);
+Reading read(const Image& image, RECT dialog, bool russian, bool menu, bool readAmount = true);
 bool equalText(const std::string& left, const std::string& right);
 }

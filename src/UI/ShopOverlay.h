@@ -28,12 +28,15 @@ class ShopOverlay {
         readingMenu,
         settlingCurrency,
         checkingCurrency,
-        editing,
-        settling,
+        enteringAmount,
+        settlingAmount,
+        readingAmount,
         copyingOriginal,
         checkingOriginal,
         checkingField,
         confirming,
+        checkingListing,
+        readyToPost,
         awaitingClose,
         dismissing,
         cancelling
@@ -44,6 +47,7 @@ class ShopOverlay {
         market::Price before, after;
         std::string copiedKey;
         std::optional<PriceSelection> priceSelection{};
+        uintptr_t address{};
     };
     struct FocusSnapshot {
         int source;
@@ -52,6 +56,12 @@ class ShopOverlay {
     };
     std::optional<FocusSnapshot> focusSnapshot;
     Scanner scanner;
+    ListingHistory history;
+    std::string historyTab;
+    int minimumAge{}, dayRange{30}, historyOffset{};
+    bool ageInDays{};
+    std::int64_t hoveredHistoryId{};
+    void observeTab(const Frame& frame, std::vector<ShopRow>& observedRows);
     MarketPrices marketPrices;
     std::set<std::string> excludedUniques;
     std::filesystem::path blacklistFile;
@@ -99,6 +109,8 @@ class ShopOverlay {
     Task task{Task::inspect};
     bool pending{}, fresh{}, ownsDialog{}, haveCursor{}, scanning{}, overlayInput{}, mouseDown{}, keyDown{},
         suspended{};
+    bool liveListings{}, emptyTabConfirmed{};
+    Moment verifyBy{};
     bool hideDuringScan{}, yieldingInput{}, retriedCopy{}, retriedDialog{}, retriedOpen{}, retriedEdit{},
         retriedSnapshot{}, listingDismissed{};
     Moment focusDeadline{}, nextFocusAttempt{};
@@ -111,8 +123,8 @@ class ShopOverlay {
     void progress(const ImGuiViewport*, float, float);
     POINT savedCursor{}, aim{};
     Moment panelMissingSince{}, probeAt{}, previewAt{}, readAt{}, expires{}, next{}, lastMove{};
-    Moment manualDialogProbeAt{};
-    bool manualPriceOpen{};
+    Moment shopPopupProbeAt{};
+    bool shopPopupOpen{};
     POINT lastMouse{};
     bool namedFrame{};
     std::optional<int> inventorySource;
@@ -122,9 +134,10 @@ class ShopOverlay {
     void request(const PluginSDK::Context&);
     void advanceQueue(const PluginSDK::Context&, const Panel&, POINT);
     void readCopiedListing(const PluginSDK::Context&, ShopRow&, Moment);
+    void verifyPrice(ShopRow&, Moment);
     void advancePriceDialog(const PluginSDK::Context&, ShopRow&, Moment);
     void begin(const PluginSDK::Context&, Job, Task);
-    void focusAmount(const PluginSDK::Context&);
+    void focusAmount(const PluginSDK::Context&, Step afterFocus = Step::enteringAmount);
     void chooseCurrencyOrAmount(const PluginSDK::Context&);
     void cancelLot(const PluginSDK::Context&, const Message& reason, bool markRow = true);
     void sample(const PluginSDK::Context&, Step resultStep);
@@ -139,11 +152,7 @@ class ShopOverlay {
 
   public:
     void syncLanguage(const PluginSDK::Context&);
-    bool usesRussian() const {
-        return russian;
-    }
     void drawLanguage(const PluginSDK::Context&);
-    void drawPricingSettings();
     void loadSettings(const std::filesystem::path& directory);
     void drawBlacklist(const PluginSDK::Context&);
     void frame(const PluginSDK::Context&);

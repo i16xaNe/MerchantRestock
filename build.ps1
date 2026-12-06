@@ -7,6 +7,15 @@ param(
 $ErrorActionPreference = 'Stop'
 $sdkRoot = (Resolve-Path -LiteralPath $Sdk).Path
 $build = [IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot '.build/obj')).FullName
+$kit = [IO.Directory]::CreateDirectory((Join-Path $build 'fixer-sdk-395')).FullName
+foreach ($dir in 'plugin_sdk','imgui') {
+    $target = [IO.Directory]::CreateDirectory((Join-Path $kit $dir)).FullName
+    Get-ChildItem -LiteralPath (Join-Path $sdkRoot $dir) -File | Where-Object Extension -In '.h','.cpp' |
+        Copy-Item -Destination $target -Force
+}
+Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'sdk/395') -Filter '*.h' |
+    Copy-Item -Destination (Join-Path $kit 'plugin_sdk') -Force
+$sdkRoot = $kit
 $compiler = 'cl.exe'
 $oldInclude = $env:INCLUDE
 $oldLib = $env:LIB
@@ -31,7 +40,7 @@ try {
                '/D_CRT_SECURE_NO_WARNINGS', '/W4', "/I$sdkRoot", "/I$sdkRoot/imgui")
     $imgui = 'imgui', 'imgui_widgets', 'imgui_tables', 'imgui_draw'
     $imguiSources = $imgui | ForEach-Object { Join-Path "$sdkRoot/imgui" "$_.cpp" }
-    $libraries = 'user32.lib', 'imm32.lib', 'gdi32.lib', 'windowsapp.lib'
+    $libraries = 'user32.lib', 'imm32.lib', 'gdi32.lib', 'windowsapp.lib', 'winsqlite3.lib'
     $binary = Join-Path $PSScriptRoot 'Plugins/MerchantRestock/MerchantRestock.dll'
 
     & rc.exe /nologo "/i$PSScriptRoot/src/Art" /foItemArt.res "$PSScriptRoot/src/Art/ItemArt.rc"
@@ -46,7 +55,7 @@ try {
 
     if ($Test) {
         $imguiObjects = $imgui | ForEach-Object { "$_.obj" }
-        & $compiler @flags "$PSScriptRoot/src/tests/manager.cpp" "$PSScriptRoot/src/tests/shop.cpp" MarketPrices.obj ShopSettings.obj ItemArt.obj ItemArt.res MerchantScanner.obj ItemCard.obj ShopLayout.obj PriceScreen.obj @imguiObjects "/Fe:$build/verify.exe" /link /MACHINE:X64 @libraries
+        & $compiler @flags "$PSScriptRoot/src/tests/manager.cpp" "$PSScriptRoot/src/tests/shop.cpp" MarketPrices.obj ShopSettings.obj ListingHistory.obj ItemArt.obj ItemArt.res MerchantScanner.obj ItemCard.obj ShopLayout.obj PriceScreen.obj @imguiObjects "/Fe:$build/verify.exe" /link /MACHINE:X64 @libraries
         if ($LASTEXITCODE) { throw "Test host build failed ($LASTEXITCODE)." }
         & "$build/verify.exe" "$build/MerchantRestock.dll"
         if ($LASTEXITCODE) { throw "Plugin verification failed ($LASTEXITCODE)." }

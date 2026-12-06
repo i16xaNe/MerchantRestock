@@ -1,5 +1,6 @@
 #pragma once
 #include "../Game/MerchantScanner.h"
+#include "../Core/ListingHistory.h"
 #include "../Art/ItemArt.h"
 #include "../UI/Language.h"
 
@@ -7,7 +8,18 @@ namespace merchant {
 struct ShopRow {
     market::Lot lot;
     market::Price current;
-    bool checked{}, attempted{}, reserved{};
+    LotAge age;
+    std::string metadataPath;
+    bool checked{}, attempted{};
+    bool knownCurrency{true};
+    int source{};
+    ListingLock lock{ListingLock::available};
+    bool isLocked() const {
+        return lock != ListingLock::available;
+    }
+    bool canReprice() const {
+        return !isLocked() && knownCurrency && current.amount > 0;
+    }
     Message readIssue;
     std::string displayName, copiedName, copiedKey, description, cardClass;
     int cardRarity{};
@@ -17,6 +29,7 @@ struct ShopRow {
     std::string copiedBase, iconPath, englishName;
     POINT hoverPoint{};
     uintptr_t address{};
+    std::vector<GrantedSkill> grantedSkills;
     static constexpr int iconSize = inventoryIconSize;
     std::vector<uint32_t> icon;
     const std::string& marketName() const {
@@ -24,7 +37,8 @@ struct ShopRow {
     }
 };
 bool sameSlot(const market::Lot&, const market::Lot&);
-std::vector<ShopRow> refreshRows(const std::vector<ShopRow>&, const Frame&);
+std::vector<ShopRow> refreshRows(std::vector<ShopRow>, const Frame&);
+std::optional<POINT> listingClickPoint(const Frame&, const market::Lot&, Rect panel, bool firstCell);
 std::string spacedName(const std::string& name);
 std::string fullName(const market::Lot& lot);
 void loadIcons(HWND, const Frame&, std::vector<ShopRow>&, bool updateArt = true, int lockSlot = -1,

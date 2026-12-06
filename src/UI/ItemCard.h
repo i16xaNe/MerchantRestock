@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include "../Core/ListingHistory.h"
 #include <vector>
 #include <string>
 #include <map>
@@ -21,5 +22,7 @@ void drawUniqueCard(const UniqueArt&, const std::string& price, const char* sour
 std::vector<uint32_t> readItemIcon(const std::string& path, int side);
 const UniqueArt* rowUniqueArt(const ShopRow&);
 std::string rowLabel(const ShopRow&, bool russian);
-void drawItemCard(const ShopRow& row, IconRenderer&, bool russian);
+inline constexpr int historyPageSize = 5;
+void drawItemCard(const ShopRow& row, IconRenderer&, bool russian, const std::vector<PriceEvent>& prices = {},
+                  int offset = 0, HistoryTime now = 0);
 }

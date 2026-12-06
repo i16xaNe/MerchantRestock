@@ -3,6 +3,7 @@
 #include <map>
 #include <set>
 #include <cmath>
+#include <chrono>
 #include <plugin_sdk/PluginSDK.h>
 #include <optional>
 #include <sstream>
@@ -18,8 +19,19 @@ struct Panel {
     float headerEnd{};
     std::vector<std::pair<std::string, Rect>> headers;
     Rect grid;
+    uintptr_t pages{}, root{};
 };
 std::optional<Panel> seller(const PluginSDK::Context&);
+enum class ListingLock { available, locked, recentlyListed, reservedByBuyer, unknown };
+struct ShopListing {
+    market::Price price;
+    ListingLock lock{ListingLock::unknown};
+    bool knownCurrency{true};
+};
+struct GrantedSkill {
+    std::string name;
+    int level{};
+};
 struct Frame {
     std::vector<market::Lot> lots;
     Rect grid;
@@ -28,22 +40,42 @@ struct Frame {
     std::map<int, std::string> magicNames, descriptions, iconPaths, englishNames, basePaths;
     std::map<int, Rect> itemRects;
     std::map<int, uintptr_t> addresses;
+    std::optional<std::map<int, ShopListing>> listings;
+    std::map<int, std::vector<GrantedSkill>> grantedSkills;
     std::map<int, int> rarities;
     std::set<int> unidentified;
-    bool retryDetails{};
+    std::optional<int> requestedSlot;
+    bool retryDetails{}, completeContents{};
 };
 class Scanner {
-    std::map<int, uint64_t> before;
+    struct Publication {
+        uint64_t stamp{};
+        std::chrono::steady_clock::time_point observed{};
+    };
+    std::map<int, Publication> before;
+    bool merchantTabs{};
+    int emptySource{};
+    uint64_t emptyStamp{};
+    std::optional<size_t> waitingForCount;
+    std::chrono::steady_clock::time_point nextMerchantScan{};
+    void scanMerchantTabs(const PluginSDK::Context&);
+    std::optional<Frame> readPublished(const PluginSDK::Context&, const Panel&, bool russian,
+                                       std::optional<int> slot);
     uint64_t area{};
     bool fullRequested{};
 
   public:
+    std::optional<size_t> waitingForItems() const {
+        return waitingForCount;
+    }
     void request(const PluginSDK::Context&);
-    std::optional<Frame> read(const PluginSDK::Context&, const Panel&, bool russian = false);
+    std::optional<Frame> read(const PluginSDK::Context&, const Panel&, bool russian = false,
+                              std::optional<int> slot = {});
 };
 std::optional<std::pair<RECT, bool>> priceDialog(const PluginSDK::Context&);
 bool priceDialogVisible(const PluginSDK::Context&);
-std::string canonicalCurrency(std::string);
+bool salesHistoryVisible(const PluginSDK::Context&, const Panel&);
+std::string canonicalCurrency(std::string, bool* known = nullptr);
 bool copyHoveredItem(HWND game);
 std::string clipboard(HWND game);
 std::optional<market::Lot> copiedItem(std::string);

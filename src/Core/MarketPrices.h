@@ -26,11 +26,12 @@ struct MarketPrices {
     std::map<std::string, UniqueQuote> items;
     std::map<std::string, double> currencies;
     std::map<std::string, UniquePriceRange> uniquePrices;
+    double valueInChaos(const market::Price&) const;
     std::string displayPrice(double lowChaos, double highChaos = 0) const;
     const UniqueQuote* findUnique(const market::Lot&, const std::string& copiedName,
                                   const std::string& englishName) const;
     bool matchesUniqueBase(const market::Lot&, const std::string& englishName) const;
-    TradeRates tradeRates(int exaltedLimit = defaultExaltedLimit) const;
+    TradeRates tradeRates() const;
     static PriceSelection configured(const std::filesystem::path& directory);
     static MarketPrices load(const std::filesystem::path& directory, const PriceSelection& selection);
     static MarketPrices load(const std::filesystem::path& directory) {
@@ -41,11 +42,11 @@ struct PriceAdvice {
     double chaos;
     bool canLower;
     std::optional<market::Price> target;
+    bool missingRate{};
 };
 std::optional<PriceAdvice> priceAdvice(const MarketPrices&, int rarity, const std::string& englishName,
                                        const market::Lot&, const std::string& copiedName,
                                        const market::Price&, int floor, bool unidentified = false,
-                                       const std::set<std::string>& excluded = {},
-                                       int exaltedLimit = defaultExaltedLimit);
+                                       const std::set<std::string>& excluded = {});
 std::filesystem::path fixerPricesDirectory();
 }

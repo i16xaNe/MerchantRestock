@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.4](https://github.com/i16xaNe/MerchantRestock/releases/tag/v1.0.4) — 2026-12-06
+
+- Open Ange's shop to see asking prices, currencies and locks instantly in Fixer build 395 or later.
+- View each item's price history and filter by hours or days at its current price. History survives restarts.
+- Select uniques and other items separately. The overlay hides while Sales History is open.
+- Discounts and unique suggestions now choose Divine, Chaos or Exalted automatically. Divine and Chaos round down.
+- Batch repricing is faster. Unidentified items can be repriced when the price dialog shows only their base name.
+
 ## [1.0.3](https://github.com/i16xaNe/MerchantRestock/releases/tag/v1.0.3) — 2026-12-06
 
 - Unique price suggestions and currency conversions now follow the source and league selected in Fixer. Switch between poe2scout and poe.ninja without restarting.

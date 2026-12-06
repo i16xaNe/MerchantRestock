@@ -2,7 +2,9 @@
 #include "../Game/PriceScreen.h"
 #include "../UI/ItemCard.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <random>
 
 namespace merchant {
 using market::Lot;
@@ -24,28 +26,86 @@ std::string fullName(const Lot& lot) {
         name += " " + lot.base;
     return name;
 }
-std::vector<ShopRow> refreshRows(const std::vector<ShopRow>& old, const Frame& frame) {
+static Rect intersect(Rect a, Rect b) {
+    const float x = std::max(a.x, b.x), y = std::max(a.y, b.y);
+    return {x, y, std::min(a.x + a.w, b.x + b.w) - x, std::min(a.y + a.h, b.y + b.h) - y};
+}
+static Rect itemBounds(const Frame& frame, const Lot& item, bool firstCell = false) {
+    if (item.x < 0 || item.y < 0 || item.x >= frame.w || item.y >= frame.h || item.w < 1 || item.h < 1 ||
+        item.w > frame.w - item.x || item.h > frame.h - item.y)
+        return {};
+    const float cw = frame.grid.w / frame.w, ch = frame.grid.h / frame.h;
+    Rect slots{frame.grid.x + item.x * cw, frame.grid.y + item.y * ch, item.w * cw, item.h * ch};
+    auto area = slots;
+    const auto rect = frame.itemRects.find(item.y * frame.w + item.x);
+    if (rect != frame.itemRects.end() &&
+        slots.contains(rect->second.x + rect->second.w / 2, rect->second.y + rect->second.h / 2))
+        area = intersect(slots, rect->second);
+    else if (frame.listings)
+        return {};
+    return firstCell ? intersect(area, {slots.x, slots.y, cw, ch}) : area;
+}
+std::optional<POINT> listingClickPoint(const Frame& frame, const Lot& item, Rect panel, bool firstCell) {
+    const auto box = intersect(itemBounds(frame, item, firstCell), panel);
+    if (!(box.w >= 4 && box.h >= 4))
+        return {};
+    static thread_local std::mt19937 random(static_cast<unsigned>(GetTickCount64()));
+    auto coordinate = [](float start, float size) {
+        const auto margin = std::max(1.f, size * .18f);
+        return std::uniform_int_distribution<LONG>(LONG(std::ceil(start + margin)),
+                                                   LONG(std::floor(start + size - margin)))(random);
+    };
+    return POINT{coordinate(box.x, box.w), coordinate(box.y, box.h)};
+}
+std::vector<ShopRow> refreshRows(std::vector<ShopRow> old, const Frame& frame) {
     std::vector<ShopRow> result;
+    result.reserve(frame.lots.size());
+    std::array<ShopRow*, 144> previous{};
+    for (auto& row : old) {
+        const int slot = row.lot.y * frame.w + row.lot.x;
+        if (row.source == frame.source && slot >= 0 && slot < int(previous.size()))
+            previous[slot] = &row;
+    }
     for (const auto& item : frame.lots) {
         const int slot = item.y * frame.w + item.x;
         const auto address = frame.addresses.find(slot);
-        auto it = std::find_if(old.begin(), old.end(), [&](const auto& r) {
-            return address != frame.addresses.end() && r.address == address->second && sameSlot(r.lot, item);
-        });
-        ShopRow row = it == old.end() ? ShopRow{} : *it;
+        auto* prior = slot >= 0 && slot < int(previous.size()) ? previous[slot] : nullptr;
+        ShopRow row;
+        if (prior && sameSlot(prior->lot, item) &&
+            (frame.listings || (address != frame.addresses.end() && prior->address == address->second)))
+            row = std::move(*prior);
         row.lot = item;
+        if (auto path = frame.basePaths.find(slot); path != frame.basePaths.end())
+            row.metadataPath = path->second;
+        row.source = frame.source;
         if (auto name = frame.englishNames.find(slot); name != frame.englishNames.end())
             row.englishName = name->second;
         if (row.copiedKey.empty())
             row.unidentified = frame.unidentified.contains(slot);
         row.address = address == frame.addresses.end() ? 0 : address->second;
-        const auto& g = frame.grid;
-        Rect bounds{g.x + item.x * g.w / frame.w, g.y + item.y * g.h / frame.h, item.w * g.w / frame.w,
-                    item.h * g.h / frame.h};
-        auto rect = frame.itemRects.find(item.y * frame.w + item.x);
-        if (rect != frame.itemRects.end() &&
-            bounds.contains(rect->second.x + rect->second.w / 2, rect->second.y + rect->second.h / 2))
-            bounds = rect->second;
+        if (auto skills = frame.grantedSkills.find(slot); skills != frame.grantedSkills.end())
+            row.grantedSkills = skills->second;
+        else
+            row.grantedSkills.clear();
+        if (frame.listings) {
+            const auto entry = frame.listings->find(slot);
+            const auto listing = entry == frame.listings->end() ? ShopListing{} : entry->second;
+            const auto price =
+                listing.price.amount > 0 && !listing.price.currency.empty() ? listing.price : market::Price{};
+            if (row.current != price || listing.lock != ListingLock::available || !listing.knownCurrency ||
+                !price.amount)
+                row.checked = false;
+            row.current = price;
+            row.lock = listing.lock;
+            row.knownCurrency = listing.knownCurrency;
+            row.attempted = true;
+            row.readIssue.clear();
+            if (!listing.knownCurrency)
+                row.readIssue = Message("Unknown currency", "Неизвестная валюта");
+            else if (!price.amount && listing.lock != ListingLock::unknown)
+                row.readIssue = Message("No asking price", "Цена не задана");
+        }
+        const Rect bounds = itemBounds(frame, item);
         row.hoverPoint = {LONG(bounds.x + bounds.w * .5f), LONG(bounds.y + bounds.h * .5f)};
         const auto details = frame.descriptions.find(slot);
         if (details != frame.descriptions.end())
@@ -125,14 +185,14 @@ static bool reservationLock(const price_screen::Image& image, float left, float 
 }
 void loadIcons(HWND game, const Frame& frame, std::vector<ShopRow>& rows, bool updateArt, int lockSlot,
                Rect menu) {
-    if (rows.empty())
+    if (rows.empty() || (frame.listings && !updateArt))
         return;
     const auto& g = frame.grid;
     RECT rect{LONG(std::floor(g.x)), LONG(std::floor(g.y)), LONG(std::ceil(g.x + g.w)),
               LONG(std::ceil(g.y + g.h))};
     if (frame.w <= 0 || frame.h <= 0)
         return;
-    const auto screen = price_screen::captureExact(game, rect);
+    const auto screen = frame.listings ? price_screen::Image{} : price_screen::captureExact(game, rect);
     std::map<std::string, std::vector<uint32_t>> decoded;
     constexpr int size = ShopRow::iconSize;
     for (auto& row : rows) {
@@ -144,8 +204,10 @@ void loadIcons(HWND game, const Frame& frame, std::vector<ShopRow>& rows, bool u
         const bool covered = menu.w > 0 && menu.h > 0 && x < menu.x + menu.w && menu.x < x + width &&
                              y < menu.y + menu.h && menu.y < y + height;
         if (!covered && !screen.bgra.empty() && (lockSlot == -1 || lockSlot == lot.y * frame.w + lot.x)) {
-            row.reserved = reservationLock(screen, x - screen.x, y - screen.y, width, height, g.w / frame.w);
-            if (row.reserved)
+            row.lock = reservationLock(screen, x - screen.x, y - screen.y, width, height, g.w / frame.w)
+                           ? ListingLock::locked
+                           : ListingLock::available;
+            if (row.isLocked())
                 row.checked = false;
         }
         if (!updateArt)

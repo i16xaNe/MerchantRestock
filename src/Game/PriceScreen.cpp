@@ -150,7 +150,7 @@ static std::vector<Line> lines(const OcrEngine& engine, const Image& img, RECT d
     }
     return out;
 }
-Reading read(const Image& image, RECT dialog, bool russian, bool menu) {
+Reading read(const Image& image, RECT dialog, bool russian, bool menu, bool readAmount) {
     Reading out;
     try {
         winrt::init_apartment(winrt::apartment_type::multi_threaded);
@@ -178,7 +178,8 @@ Reading read(const Image& image, RECT dialog, bool russian, bool menu) {
             return s;
         };
         out.item = field(bands.heading, .075, .37, .925, .515);
-        out.amount = field(bands.footer, .086, .796, .167, .862, true);
+        if (readAmount)
+            out.amount = field(bands.footer, .086, .796, .167, .862, true);
         out.currency = field(bands.footer, .242, .783, .596, .872);
         out.button = field(bands.footer, .699, .795, .905, .866);
         if (menu)
