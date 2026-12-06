@@ -19,6 +19,9 @@ struct ShopRow {
     uintptr_t address{};
     static constexpr int iconSize = inventoryIconSize;
     std::vector<uint32_t> icon;
+    const std::string& marketName() const {
+        return artName.empty() ? copiedName : artName;
+    }
 };
 bool sameSlot(const market::Lot&, const market::Lot&);
 std::vector<ShopRow> refreshRows(const std::vector<ShopRow>&, const Frame&);

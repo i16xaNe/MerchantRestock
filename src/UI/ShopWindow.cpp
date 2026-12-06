@@ -13,7 +13,7 @@ static std::optional<market::Price> reduced(const ShopRow& row, int percent, int
     const int64_t hundredths = int64_t(price.amount) * (100 - percent);
     const int rounded = std::max(floor, static_cast<int>((hundredths + 50) / 100));
     const bool divine = price.currency == "Divine Orb", exalted = price.currency == "Exalted Orb";
-    if (!divine && !exalted && price.currency != "Chaos Orb") {
+    if (!isTradeCurrency(price.currency)) {
         if (rounded >= price.amount)
             return {};
         return market::Price{rounded, price.currency};
@@ -99,13 +99,15 @@ void ShopOverlay::progress(const ImGuiViewport* vp, float sx, float sy) {
 bool ShopOverlay::drawLots(int floor, const Rect& cells, const ImGuiViewport* vp, float sx, float sy) {
     const auto trade = marketPrices.tradeRates(settings.exaltedLimit());
     auto discount = [&](const ShopRow& row, Message& issue) -> std::optional<market::Price> {
-        const auto& currency = row.current.currency;
-        if (marketPrices.currencies.empty() &&
-            (currency == "Divine Orb" || currency == "Chaos Orb" || currency == "Exalted Orb")) {
+        if (marketPrices.currencies.empty() && isTradeCurrency(row.current.currency)) {
             issue = Message("Waiting for Fixer prices", "Ожидаю цены Fixer");
             return {};
         }
         return reduced(row, percent, floor, trade, &issue);
+    };
+    auto suggestedPrice = [&](const ShopRow& row) {
+        return priceAdvice(marketPrices, row.cardRarity, row.englishName, row.lot, row.marketName(),
+                           row.current, floor, row.unidentified, excludedUniques, trade.exaltedLimit);
     };
     const auto& style = ImGui::GetStyle();
     bool startAction = false;
@@ -211,9 +213,7 @@ bool ShopOverlay::drawLots(int floor, const Rect& cells, const ImGuiViewport* vp
                 ImGui::TextWrapped("%s", priceMessage(row.current).get(russian).c_str());
             else
                 ImGui::TextUnformatted(row.attempted ? tr(russian, "Unread", "Не считана") : "…");
-            const auto advice = priceAdvice(marketPrices, row.cardRarity, row.englishName, row.lot,
-                                            row.artName.empty() ? row.copiedName : row.artName, row.current,
-                                            floor, row.unidentified, excludedUniques, trade.exaltedLimit);
+            const auto advice = suggestedPrice(row);
             if (advice) {
                 ImGui::PushStyleColor(ImGuiCol_Text, PluginUi::Colors().Warning);
                 ImGui::TextWrapped("%s: %s", marketPrices.selection.sourceName(),
@@ -277,7 +277,10 @@ bool ShopOverlay::drawLots(int floor, const Rect& cells, const ImGuiViewport* vp
     ImGui::SetNextItemWidth(55);
     ImGui::InputInt(tr(russian, "Discount, %", "Скидка, %"), &percent, 0);
     percent = std::clamp(percent, 1, 100);
-    auto action = [&](const char* label, bool uniqueOnly, bool useSuggested) {
+    enum class RepriceAction { discountSelected, discountUniques, applySuggestions };
+    auto drawAction = [&](const char* label, RepriceAction action) {
+        const bool uniqueOnly = action != RepriceAction::discountSelected;
+        const bool useSuggested = action == RepriceAction::applySuggestions;
         auto selected = [&](const ShopRow& r) {
             return r.checked && eligible(r) && (!uniqueOnly || r.cardRarity == 3);
         };
@@ -291,13 +294,9 @@ bool ShopOverlay::drawLots(int floor, const Rect& cells, const ImGuiViewport* vp
                 Message discountIssue;
                 std::optional<market::Price> target;
                 if (useSuggested) {
-                    const auto advice =
-                        priceAdvice(marketPrices, r.cardRarity, r.englishName, r.lot,
-                                    r.artName.empty() ? r.copiedName : r.artName, r.current, floor,
-                                    r.unidentified, excludedUniques, trade.exaltedLimit);
+                    const auto advice = suggestedPrice(r);
                     if (!advice) {
-                        const auto* quote = marketPrices.findUnique(
-                            r.lot, r.artName.empty() ? r.copiedName : r.artName, r.englishName);
+                        const auto* quote = marketPrices.findUnique(r.lot, r.marketName(), r.englishName);
                         if (quote && excludedUniques.contains(quote->name)) {
                             report.push_back(listingName(r.lot) +
                                              Message(" — excluded from recommendations",
@@ -309,9 +308,7 @@ bool ShopOverlay::drawLots(int floor, const Rect& cells, const ImGuiViewport* vp
                 } else
                     target = discount(r, discountIssue);
                 if (target) {
-                    const bool usesMarket = useSuggested || r.current.currency == "Divine Orb" ||
-                                            r.current.currency == "Chaos Orb" ||
-                                            r.current.currency == "Exalted Orb";
+                    const bool usesMarket = useSuggested || isTradeCurrency(r.current.currency);
                     jobs.push_back({r.lot, r.current, *target, r.copiedKey,
                                     usesMarket ? std::optional{marketPrices.selection} : std::nullopt});
                 } else if (!discountIssue.empty())
@@ -330,9 +327,10 @@ bool ShopOverlay::drawLots(int floor, const Rect& cells, const ImGuiViewport* vp
         }
         ImGui::EndDisabled();
     };
-    action(tr(russian, "Discount selected", "Снизить цену выбранных"), false, false);
+    drawAction(tr(russian, "Discount selected", "Снизить цену выбранных"), RepriceAction::discountSelected);
     if (uniqueActions) {
-        action(tr(russian, "Uniques: discount by %", "Уники: снизить на %"), true, false);
+        drawAction(tr(russian, "Uniques: discount by %", "Уники: снизить на %"),
+                   RepriceAction::discountUniques);
         if (ImGui::GetItemRectSize().x + style.ItemSpacing.x +
                 ImGui::CalcTextSize(
                     tr(russian, "Uniques: apply suggested prices", "Уники: выставить по рекомендации"))
@@ -340,8 +338,8 @@ bool ShopOverlay::drawLots(int floor, const Rect& cells, const ImGuiViewport* vp
                 2 * style.FramePadding.x <=
             ImGui::GetContentRegionAvail().x)
             ImGui::SameLine();
-        action(tr(russian, "Uniques: apply suggested prices", "Уники: выставить по рекомендации"), true,
-               true);
+        drawAction(tr(russian, "Uniques: apply suggested prices", "Уники: выставить по рекомендации"),
+                   RepriceAction::applySuggestions);
     }
     ImGui::EndDisabled();
     if (scanning) {
@@ -630,7 +628,7 @@ void ShopOverlay::frame(const PluginSDK::Context& c) {
                 request(c);
             }
         }
-        one(c, *panel, mouse);
+        advanceQueue(c, *panel, mouse);
     }
     draw(c, 1);
 }

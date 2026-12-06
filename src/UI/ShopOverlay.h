@@ -120,7 +120,9 @@ class ShopOverlay {
     void skip(ShopRow* row, const Message& reason);
     void reset();
     void request(const PluginSDK::Context&);
-    void one(const PluginSDK::Context&, const Panel&, POINT);
+    void advanceQueue(const PluginSDK::Context&, const Panel&, POINT);
+    void readCopiedListing(const PluginSDK::Context&, ShopRow&, Moment);
+    void advancePriceDialog(const PluginSDK::Context&, ShopRow&, Moment);
     void begin(const PluginSDK::Context&, Job, Task);
     void focusAmount(const PluginSDK::Context&);
     void chooseCurrencyOrAmount(const PluginSDK::Context&);

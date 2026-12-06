@@ -356,7 +356,7 @@ void ShopOverlay::focusAmount(const PluginSDK::Context& c) {
     step = Step::editing;
     next = Clock::now() + 130ms;
 }
-void ShopOverlay::one(const PluginSDK::Context& c, const Panel& sellerPanel, POINT mouse) {
+void ShopOverlay::advanceQueue(const PluginSDK::Context& c, const Panel& sellerPanel, POINT mouse) {
     auto t = Clock::now();
     if (suspended) {
         if (reading.valid() && reading.wait_for(0ms) != std::future_status::ready)
@@ -589,130 +589,137 @@ void ShopOverlay::one(const PluginSDK::Context& c, const Panel& sellerPanel, POI
         return;
     }
     if (step == Step::copying) {
-        std::optional<Lot> copied;
-        if (GetClipboardSequenceNumber() != clipboardBefore)
-            copied = copiedItem(clipboard(game));
-        if (!copied && t < expires) {
-            next = t + 35ms;
-            return;
-        }
-        const bool different = copied && (task == Task::inspect ? !matchesCopiedLot(row->lot, *copied)
-                                                                : copied->fingerprint != current->copiedKey);
-        const bool waitForUpdate =
-            task == Task::verify && !listingDismissed && (!copied || copied->price != current->after);
-        if ((!copied || different || waitForUpdate) && !retriedCopy) {
-            aim = {LONG(grid.x + (row->lot.x + .5f) * grid.w / 12),
-                   LONG(grid.y + (row->lot.y + .5f) * grid.h / 12)};
-            if (!move(aim)) {
-                abort(Message("The game lost focus.", "Игра потеряла фокус."));
-                return;
-            }
-            retriedCopy = true;
-            step = Step::hover;
-            expires = t + 1500ms;
-            next = t + (waitForUpdate ? 500ms : 280ms);
-            return;
-        }
-        row->readIssue.clear();
-        row->current = {};
-        if (!copied)
-            row->readIssue = Message("Description unavailable", "Нет описания");
-        else if (different) {
-            row->readIssue =
-                task != Task::inspect && copied->fingerprint != current->copiedKey
-                    ? Message("Item description changed since scan", "Описание изменилось после сканирования")
-                    : Message("Found in slot: ", "В ячейке прочитано: ") + fullName(*copied);
-        } else {
-            row->copiedKey = copied->fingerprint;
-            row->copiedName = copied->name;
-            row->copiedBase = copied->base;
-            row->cardClass = copied->category;
-            row->cardRarity = copied->rarity;
-            row->unidentified = copied->mods.find("Unidentified") != std::string::npos ||
-                                copied->mods.find("Неопозн") != std::string::npos ||
-                                (row->unidentified && copied->name == copied->base);
-            row->artName.clear();
-            if (row->unidentified && row->cardRarity == 3) {
-                if (row->lot.name != row->lot.base)
-                    row->artName = spacedName(row->lot.name);
-                else if (row->englishName != row->lot.base)
-                    row->artName = row->englishName;
-            }
-            row->displayName = row->artName.empty() ? fullName(*copied) : row->artName + " " + row->lot.base;
-            if (!copied->price.amount)
-                row->readIssue = Message("Price not recognized", "Цена не распознана");
-            else
-                row->current = copied->price;
-        }
-        row->attempted = true;
-        if (task == Task::inspect && !row->current.amount)
-            row->checked = false;
-        if (task == Task::discount) {
-            if (row->reserved) {
-                skip(row, Message("Skipped: item is reserved", "Пропущен: лот занят"));
-                return;
-            }
-            if (!copied) {
-                skip(row, Message("Skipped: description unavailable", "Пропущен: описание недоступно"));
-                return;
-            }
-            if (!row->current.amount) {
-                skip(row, Message("Skipped: could not verify the current price",
-                                  "Пропущен: не удалось перепроверить цену лота"));
-                return;
-            }
-            if (row->current != current->before) {
-                const auto message = Message("Listing price changed from ", "Цена лота изменилась с ") +
-                                     priceMessage(current->before) + Message(" to ", " на ") +
-                                     priceMessage(row->current) +
-                                     Message(". Review the discount.", ". Проверьте скидку.");
-                skip(row, message);
-                return;
-            }
-            if (priceDialogVisible(c) || !sendAt(aim, true)) {
-                abort(
-                    Message("Could not open the item's price dialog.", "Не удалось открыть цену предмета."));
-                return;
-            }
-            step = Step::opening;
-            next = t + 55ms;
-            expires = t + 2200ms;
-            return;
-        }
-        if (task == Task::verify) {
-            if (!copied) {
-                skip(row, Message("Skipped: could not read the result",
-                                  "Пропущен: результат не удалось прочитать"));
-                return;
-            }
-            if (row->current == current->before) {
-                skip(row, Message("Skipped: price was unchanged", "Пропущен: цена не изменилась"));
-                return;
-            }
-            if (!row->current.amount || row->current != current->after) {
-                skip(row, Message("New price not confirmed", "Новая цена не подтверждена"));
-                return;
-            }
-            status = Message("New listing price verified.", "Новая цена лота проверена.");
-            row->checked = false;
-            ++confirmed;
-            report.push_back(listingName(row->lot) + " — " + priceMessage(current->before) + " → " +
-                             priceMessage(row->current));
-            if (jobs.empty() && haveCursor) {
-                move(savedCursor);
-                haveCursor = false;
-            }
-        }
-        current.reset();
-        step = Step::idle;
-        next = t + 30ms;
+        readCopiedListing(c, *row, t);
         return;
     }
+    advancePriceDialog(c, *row, t);
+}
+
+void ShopOverlay::readCopiedListing(const PluginSDK::Context& c, ShopRow& row, Moment now) {
+    std::optional<Lot> copied;
+    if (GetClipboardSequenceNumber() != clipboardBefore)
+        copied = copiedItem(clipboard(game));
+    if (!copied && now < expires) {
+        next = now + 35ms;
+        return;
+    }
+    const bool different = copied && (task == Task::inspect ? !matchesCopiedLot(row.lot, *copied)
+                                                            : copied->fingerprint != current->copiedKey);
+    const bool waitForUpdate =
+        task == Task::verify && !listingDismissed && (!copied || copied->price != current->after);
+    if ((!copied || different || waitForUpdate) && !retriedCopy) {
+        aim = {LONG(grid.x + (row.lot.x + .5f) * grid.w / 12),
+               LONG(grid.y + (row.lot.y + .5f) * grid.h / 12)};
+        if (!move(aim)) {
+            abort(Message("The game lost focus.", "Игра потеряла фокус."));
+            return;
+        }
+        retriedCopy = true;
+        step = Step::hover;
+        expires = now + 1500ms;
+        next = now + (waitForUpdate ? 500ms : 280ms);
+        return;
+    }
+    row.readIssue.clear();
+    row.current = {};
+    if (!copied)
+        row.readIssue = Message("Description unavailable", "Нет описания");
+    else if (different) {
+        row.readIssue =
+            task != Task::inspect && copied->fingerprint != current->copiedKey
+                ? Message("Item description changed since scan", "Описание изменилось после сканирования")
+                : Message("Found in slot: ", "В ячейке прочитано: ") + fullName(*copied);
+    } else {
+        row.copiedKey = copied->fingerprint;
+        row.copiedName = copied->name;
+        row.copiedBase = copied->base;
+        row.cardClass = copied->category;
+        row.cardRarity = copied->rarity;
+        row.unidentified = copied->mods.find("Unidentified") != std::string::npos ||
+                           copied->mods.find("Неопозн") != std::string::npos ||
+                           (row.unidentified && copied->name == copied->base);
+        row.artName.clear();
+        if (row.unidentified && row.cardRarity == 3) {
+            if (row.lot.name != row.lot.base)
+                row.artName = spacedName(row.lot.name);
+            else if (row.englishName != row.lot.base)
+                row.artName = row.englishName;
+        }
+        row.displayName = row.artName.empty() ? fullName(*copied) : row.artName + " " + row.lot.base;
+        if (!copied->price.amount)
+            row.readIssue = Message("Price not recognized", "Цена не распознана");
+        else
+            row.current = copied->price;
+    }
+    row.attempted = true;
+    if (task == Task::inspect && !row.current.amount)
+        row.checked = false;
+    if (task == Task::discount) {
+        if (row.reserved) {
+            skip(&row, Message("Skipped: item is reserved", "Пропущен: лот занят"));
+            return;
+        }
+        if (!copied) {
+            skip(&row, Message("Skipped: description unavailable", "Пропущен: описание недоступно"));
+            return;
+        }
+        if (!row.current.amount) {
+            skip(&row, Message("Skipped: could not verify the current price",
+                               "Пропущен: не удалось перепроверить цену лота"));
+            return;
+        }
+        if (row.current != current->before) {
+            const auto message = Message("Listing price changed from ", "Цена лота изменилась с ") +
+                                 priceMessage(current->before) + Message(" to ", " на ") +
+                                 priceMessage(row.current) +
+                                 Message(". Review the discount.", ". Проверьте скидку.");
+            skip(&row, message);
+            return;
+        }
+        if (priceDialogVisible(c) || !sendAt(aim, true)) {
+            abort(Message("Could not open the item's price dialog.", "Не удалось открыть цену предмета."));
+            return;
+        }
+        step = Step::opening;
+        next = now + 55ms;
+        expires = now + 2200ms;
+        return;
+    }
+    if (task == Task::verify) {
+        if (!copied) {
+            skip(&row,
+                 Message("Skipped: could not read the result", "Пропущен: результат не удалось прочитать"));
+            return;
+        }
+        if (row.current == current->before) {
+            skip(&row, Message("Skipped: price was unchanged", "Пропущен: цена не изменилась"));
+            return;
+        }
+        if (!row.current.amount || row.current != current->after) {
+            skip(&row, Message("New price not confirmed", "Новая цена не подтверждена"));
+            return;
+        }
+        status = Message("New listing price verified.", "Новая цена лота проверена.");
+        row.checked = false;
+        ++confirmed;
+        report.push_back(listingName(row.lot) + " — " + priceMessage(current->before) + " → " +
+                         priceMessage(row.current));
+        if (jobs.empty() && haveCursor) {
+            move(savedCursor);
+            haveCursor = false;
+        }
+    }
+    current.reset();
+    step = Step::idle;
+    next = now + 30ms;
+}
+
+void ShopOverlay::advancePriceDialog(const PluginSDK::Context& c, ShopRow& row, Moment now) {
     if (step == Step::opening) {
         dialog = priceDialog(c);
         if (!dialog) {
-            if (t < expires) {
-                next = t + 90ms;
+            if (now < expires) {
+                next = now + 90ms;
                 return;
             }
             if (priceDialogVisible(c)) {
@@ -726,13 +733,13 @@ void ShopOverlay::one(const PluginSDK::Context& c, const Panel& sellerPanel, POI
                 request(c);
                 return;
             }
-            skip(row, Message("Skipped: price dialog did not open after checking the lot again",
-                              "Пропущен: окно цены не открылось после повторной проверки лота"));
+            skip(&row, Message("Skipped: price dialog did not open after checking the lot again",
+                               "Пропущен: окно цены не открылось после повторной проверки лота"));
             return;
         }
         ownsDialog = true;
         step = Step::settlingRead;
-        next = t + 70ms;
+        next = now + 70ms;
         return;
     }
     if (step == Step::settlingRead || step == Step::settling || step == Step::settlingMenu ||
@@ -764,36 +771,36 @@ void ShopOverlay::one(const PluginSDK::Context& c, const Panel& sellerPanel, POI
             return;
         }
         if (!reading.valid()) {
-            if (step != Step::editing || row->reserved || !sendAmountKeys(current->after.amount)) {
+            if (step != Step::editing || row.reserved || !sendAmountKeys(current->after.amount)) {
                 abort(Message("Could not enter the amount for the selected item.",
                               "Не удалось ввести сумму для выбранного лота."));
                 return;
             }
             step = Step::settling;
-            next = t + 115ms;
+            next = now + 115ms;
             return;
         }
         if (reading.wait_for(0ms) != std::future_status::ready) {
-            next = t + 20ms;
+            next = now + 20ms;
             return;
         }
         const auto result = reading.get();
         Lot expected;
-        expected.name = row->copiedName;
-        expected.base = row->copiedBase;
-        expected.rarity = row->cardRarity;
-        auto currency = dialogCurrency(expected, result, dialog->second, row->lot.base);
+        expected.name = row.copiedName;
+        expected.base = row.copiedBase;
+        expected.rarity = row.cardRarity;
+        auto currency = dialogCurrency(expected, result, dialog->second, row.lot.base);
         if (!currency &&
             (expected.name == expected.base || expected.name == "Unidentified" ||
              expected.name == "Неопознано") &&
-            (!row->artName.empty() || (row->lot.name != row->lot.base && !row->lot.name.empty()))) {
-            expected.name = row->artName.empty() ? spacedName(row->lot.name) : row->artName;
+            (!row.artName.empty() || (row.lot.name != row.lot.base && !row.lot.name.empty()))) {
+            expected.name = row.artName.empty() ? spacedName(row.lot.name) : row.artName;
             currency = dialogCurrency(expected, result, dialog->second);
         }
         const bool beforeSelection = step == Step::reading || step == Step::readingMenu;
         const auto& expectedCurrency = beforeSelection ? current->before.currency : current->after.currency;
         const bool currencyMatches = currency && price_screen::equalText(*currency, expectedCurrency);
-        if (!currencyMatches && !retriedDialog && !row->reserved) {
+        if (!currencyMatches && !retriedDialog && !row.reserved) {
             retriedDialog = true;
             switch (step) {
             case Step::reading:
@@ -809,12 +816,12 @@ void ShopOverlay::one(const PluginSDK::Context& c, const Panel& sellerPanel, POI
                 step = Step::settling;
                 break;
             }
-            next = t + 180ms;
+            next = now + 180ms;
             return;
         }
-        if (!currencyMatches || row->reserved) {
+        if (!currencyMatches || row.reserved) {
             Message reason;
-            if (row->reserved)
+            if (row.reserved)
                 reason = Message("item is reserved", "лот занят");
             else if (!result.error.empty()) {
                 if (result.error == "Недоступен компонент распознавания текста Windows.")
@@ -859,7 +866,7 @@ void ShopOverlay::one(const PluginSDK::Context& c, const Panel& sellerPanel, POI
             }
             aim = *target;
             step = Step::settlingCurrency;
-            next = t + 115ms;
+            next = now + 115ms;
             return;
         }
         if (step == Step::checkingCurrency) {
@@ -870,7 +877,7 @@ void ShopOverlay::one(const PluginSDK::Context& c, const Panel& sellerPanel, POI
             const auto full = std::to_string(current->before.amount);
             const bool baseOnly =
                 expected.rarity == 1 &&
-                price_screen::equalText(dialogName(result.item), dialogName(row->lot.base)) &&
+                price_screen::equalText(dialogName(result.item), dialogName(row.lot.base)) &&
                 !price_screen::equalText(dialogName(expected.name), dialogName(result.item));
             if (baseOnly || result.amount.empty() ||
                 (fieldAmount(result.amount) != current->before.amount &&
@@ -891,8 +898,8 @@ void ShopOverlay::one(const PluginSDK::Context& c, const Panel& sellerPanel, POI
                 return;
             }
             step = Step::checkingField;
-            next = t + 35ms;
-            expires = t + 850ms;
+            next = now + 35ms;
+            expires = now + 850ms;
             return;
         }
         step = Step::confirming;
@@ -909,8 +916,8 @@ void ShopOverlay::one(const PluginSDK::Context& c, const Panel& sellerPanel, POI
             return;
         }
         step = Step::checkingOriginal;
-        next = t + 35ms;
-        expires = t + 850ms;
+        next = now + 35ms;
+        expires = now + 850ms;
         return;
     }
     if (step == Step::checkingOriginal || step == Step::checkingField) {
@@ -921,8 +928,8 @@ void ShopOverlay::one(const PluginSDK::Context& c, const Panel& sellerPanel, POI
         std::optional<int> amount;
         if (GetClipboardSequenceNumber() != clipboardBefore)
             amount = fieldAmount(clipboard(game));
-        if (!amount && t < expires) {
-            next = t + 35ms;
+        if (!amount && now < expires) {
+            next = now + 35ms;
             return;
         }
         if (step == Step::checkingOriginal) {
@@ -956,7 +963,7 @@ void ShopOverlay::one(const PluginSDK::Context& c, const Panel& sellerPanel, POI
                 return;
             }
         }
-        if (row->reserved) {
+        if (row.reserved) {
             cancelLot(c, Message("Skipped: item is reserved", "Пропущен: лот занят"));
             return;
         }
@@ -975,23 +982,23 @@ void ShopOverlay::one(const PluginSDK::Context& c, const Panel& sellerPanel, POI
         }
         aim = button;
         step = Step::awaitingClose;
-        expires = t + 3s;
-        next = t + 65ms;
+        expires = now + 3s;
+        next = now + 65ms;
         status = Message("Confirming price ", "Подтверждаю цену ") + priceMessage(current->after) + ".";
         return;
     }
     if (step == Step::cancelling) {
         const auto open = priceDialog(c);
         if (!open) {
-            skip(markSkippedRow ? row : nullptr, skipReason);
+            skip(markSkippedRow ? &row : nullptr, skipReason);
             return;
         }
-        if (!sameDialog(dialog, open) || t >= expires) {
+        if (!sameDialog(dialog, open) || now >= expires) {
             abort(Message("Check the open price dialog. Queue stopped.",
                           "Проверьте оставшееся окно цены. Очередь остановлена."));
             return;
         }
-        next = t + 65ms;
+        next = now + 65ms;
         return;
     }
     if (step == Step::awaitingClose || step == Step::dismissing) {
@@ -1002,7 +1009,7 @@ void ShopOverlay::one(const PluginSDK::Context& c, const Panel& sellerPanel, POI
                               "Окно цены сменилось. Очередь остановлена."));
                 return;
             }
-            if (t >= expires) {
+            if (now >= expires) {
                 if (step == Step::dismissing) {
                     abort(Message("Close the remaining price dialog.", "Закройте оставшееся окно цены."));
                     return;
@@ -1016,9 +1023,9 @@ void ShopOverlay::one(const PluginSDK::Context& c, const Panel& sellerPanel, POI
                 }
                 aim = close;
                 step = Step::dismissing;
-                expires = t + 2s;
+                expires = now + 2s;
             }
-            next = t + 65ms;
+            next = now + 65ms;
             return;
         }
         dialog.reset();

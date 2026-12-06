@@ -199,8 +199,7 @@ std::optional<PriceAdvice> priceAdvice(const MarketPrices& prices, int rarity, c
     const auto trade = prices.tradeRates(exaltedLimit);
     const double limit = aboveMarket ? current * (1 - 1e-6) : std::numeric_limits<double>::infinity();
     auto target = trade.listing(quote, limit, floor, listed.currency);
-    if (listed.currency != "Chaos Orb" && listed.currency != "Divine Orb" &&
-        listed.currency != "Exalted Orb" && unit != prices.currencies.end() &&
+    if (!isTradeCurrency(listed.currency) && unit != prices.currencies.end() &&
         validCurrencyRate(unit->second)) {
         const double count = std::max(double(std::max(1, floor)), std::round(quote / unit->second));
         const double value = count * unit->second;
