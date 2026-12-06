@@ -121,7 +121,7 @@ const UniqueQuote* NinjaPrices::findUnique(const market::Lot& item,const std::st
     return nullptr;
 }
 std::optional<NinjaAdvice> ninjaAdvice(const NinjaPrices& prices,int rarity,const std::string& englishName,
-        const market::Lot& item,const std::string& copiedName,const market::Price& listed,int floor,bool unidentified,const std::set<std::string>& excluded){
+        const market::Lot& item,const std::string& copiedName,const market::Price& listed,int floor,bool unidentified,const std::set<std::string>& excluded,int exaltedLimit){
     if(rarity!=3 || prices.items.empty())return {};
     const auto unit=prices.currencies.find(lower(listed.currency));
 
@@ -131,15 +131,22 @@ std::optional<NinjaAdvice> ninjaAdvice(const NinjaPrices& prices,int rarity,cons
     const double current=unit==prices.currencies.end()?0.0:listed.amount*unit->second;
     const bool aboveMarket=current>quote*(1+1e-6);
     if(quote<=0 || (!unidentified && !aboveMarket))return {};
-    NinjaAdvice advice{quote,false,{}};
-    double best=std::numeric_limits<double>::infinity();
-    for(const auto& currency:{listed.currency,std::string("Divine Orb"),std::string("Chaos Orb"),std::string("Exalted Orb")}){
-        auto it=prices.currencies.find(lower(currency));if(it==prices.currencies.end())continue;
-        const double count=std::max(double(std::max(1,floor)),std::round(quote/it->second));
-        if(count>std::numeric_limits<int>::max() || (!unidentified && count*it->second>=current*(1-1e-6)))continue;
-        const double error=std::abs(quote-count*it->second);
-        if(error+quote*1e-6<best){best=error;advice.target=market::Price{int(count),currency};advice.canLower=aboveMarket && count*it->second<current*(1-1e-6);}
+    auto rate=[&](const char* name){
+        auto it=prices.currencies.find(name);
+        return it==prices.currencies.end()?0.0:it->second;
+    };
+    const TradeRates trade{rate("divine orb"),rate("exalted orb"),exaltedLimit};
+    const double limit=aboveMarket?current*(1-1e-6):std::numeric_limits<double>::infinity();
+    auto target=trade.listing(quote,limit,floor,listed.currency);
+    if(listed.currency!="Chaos Orb" && listed.currency!="Divine Orb" && listed.currency!="Exalted Orb" &&
+       unit!=prices.currencies.end() && validCurrencyRate(unit->second)){
+        const double count=std::max(double(std::max(1,floor)),std::round(quote/unit->second));
+        const double value=count*unit->second;
+        if(count<=std::numeric_limits<int>::max() && value<limit &&
+           (!target || std::abs(value-quote)<=std::abs(target->amount*trade.inChaos(target->currency)-quote)+quote*1e-6))
+            target=market::Price{static_cast<int>(count),listed.currency};
     }
+    NinjaAdvice advice{quote,aboveMarket && target.has_value(),target};
     return advice;
 }
 }

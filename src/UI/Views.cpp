@@ -20,6 +20,9 @@ void Manager::DrawSettings(){
         if(ImGui::BeginTabItem(tr(ru,"Display###display","Отображение###display"))){
             shop.drawLanguage(*ctx());ImGui::EndTabItem();
         }
+        if(ImGui::BeginTabItem(tr(ru,"Pricing###pricing","Цены###pricing"))){
+            shop.drawPricingSettings();ImGui::EndTabItem();
+        }
         ImGui::EndTabBar();
     }
     if(!lastError.empty())PluginUi::Hint(lastError.c_str());

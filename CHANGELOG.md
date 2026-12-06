@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.2](https://github.com/i16xaNe/MerchantRestock/releases/tag/v1.0.2) — 2026-12-06
+
+- Set a per-item Exalted limit in **Pricing**. The default is 200. Set it to 0 to disable Exalted listings.
+- For prices below 1 Divine, discounts and poe.ninja suggestions convert fractional Chaos to Exalted within the limit. Above the limit, they round down to whole Chaos.
+- Prices worth a whole number of Divine Orbs are listed in Divine.
+
 ## [1.0.1](https://github.com/i16xaNe/MerchantRestock/releases/tag/v1.0.1) — 2026-12-06
 
 - If a discount gives a fractional Chaos price, the plugin now lists the item in Exalted using Fixer's rate. Whole prices stay in Chaos.

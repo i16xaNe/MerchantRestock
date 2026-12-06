@@ -1,7 +1,7 @@
 #pragma once
 #include "../Shop/ShopRows.h"
 #include "../Core/NinjaPrices.h"
-#include "../Core/MenuLanguage.h"
+#include "../Core/ShopSettings.h"
 #include "../Game/PriceScreen.h"
 #include "Language.h"
 #include "ItemCard.h"
@@ -31,8 +31,8 @@ class ShopOverlay {
     std::set<std::string> excludedUniques;
     std::filesystem::path blacklistFile;
     Message blacklistError;
-    bool russian{},languageSaveFailed{};
-    MenuLanguage language;
+    bool russian{},settingsSaveFailed{};
+    ShopSettings settings;
     IconRenderer icons;
     ShopLayout layout;
     struct BlacklistRow {
@@ -106,6 +106,7 @@ public:
     void syncLanguage(const PluginSDK::Context&);
     bool usesRussian()const{return russian;}
     void drawLanguage(const PluginSDK::Context&);
+    void drawPricingSettings();
     void loadSettings(const std::filesystem::path& directory);
     void drawBlacklist(const PluginSDK::Context&);
     void frame(const PluginSDK::Context&);

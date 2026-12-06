@@ -1,39 +1,36 @@
 #include "ShopOverlay.h"
 #include "ItemCard.h"
 #include "../Art/ItemArt.h"
+#include "../Core/TradePrice.h"
 #include <plugin_sdk/PluginUi.h>
 namespace merchant {
 using namespace std::chrono_literals;
-static std::optional<market::Price> reduced(const ShopRow& row,int percent,int floor,PluginSDK::PriceRates rates={},Message* issue=nullptr){
-    if(row.reserved || row.current.amount<=0 || percent<1 || percent>100)return {};
-    const int64_t hundredths=int64_t(row.current.amount)*(100LL-percent);
-    const bool divine=row.current.currency=="Divine Orb";
-    if(hundredths%100!=0 && (divine || row.current.currency=="Chaos Orb")){
-        const double requiredRate=divine?rates.divineInChaos:rates.exaltedInChaos;
-        if(!std::isfinite(requiredRate) || requiredRate<=0){
-            if(issue)*issue=divine?Message("Divine rate unavailable","Нет курса божественной сферы"):
-                                  Message("Exalted rate unavailable","Нет курса сферы возвышения");
-            return {};
-        }
-        const double sourceInChaos=divine?rates.divineInChaos:1.0;
-        const double original=row.current.amount*sourceInChaos;
-        const double desired=hundredths*sourceInChaos/100.0;
-        double bestError=std::numeric_limits<double>::infinity();
-        std::optional<market::Price> best;
-        auto consider=[&](const char* currency,double unit){
-            if(!std::isfinite(unit) || unit<=0)return;
-            const double count=std::max(double(floor),std::round(desired/unit));
-            if(count>std::numeric_limits<int>::max() || count*unit>=original)return;
-            const double error=std::abs(count*unit-desired);
-            if(error<bestError){bestError=error;best=market::Price{int(count),currency};}
-        };
-        consider("Exalted Orb",rates.exaltedInChaos);
-        if(divine)consider("Chaos Orb",1.0);
-        return best;
+static std::optional<market::Price> reduced(const ShopRow& row,int percent,int floor,TradeRates trade={},Message* issue=nullptr){
+    const auto& price=row.current;
+    if(row.reserved || price.amount<=0 || percent<1 || percent>100)return {};
+    const int64_t hundredths=int64_t(price.amount)*(100-percent);
+    const int rounded=std::max(floor,static_cast<int>((hundredths+50)/100));
+    const bool divine=price.currency=="Divine Orb",exalted=price.currency=="Exalted Orb";
+    if(!divine && !exalted && price.currency!="Chaos Orb"){
+        if(rounded>=price.amount)return {};
+        return market::Price{rounded,price.currency};
     }
-    const int amount=std::max(floor,static_cast<int>((hundredths+50)/100));
-    if(amount>=row.current.amount)return {};
-    return market::Price{amount,row.current.currency};
+    if(!hundredths)return {};
+    if(divine && hundredths%100==0 && hundredths/100>=floor)
+        return market::Price{static_cast<int>(hundredths/100),price.currency};
+    const double unit=trade.inChaos(price.currency);
+    if(!validCurrencyRate(unit)){
+        if(exalted && hundredths<=int64_t(trade.exaltedLimit)*100 && rounded<=trade.exaltedLimit && rounded<price.amount)return market::Price{rounded,price.currency};
+        if(issue)*issue=divine?Message("Divine rate unavailable","Нет курса божественной сферы"):
+                              Message("Exalted rate unavailable","Нет курса сферы возвышения");
+        return {};
+    }
+    const double target=hundredths*unit/100.0;
+    auto result=trade.listing(target,price.amount*unit,floor,price.currency);
+    if(!result && issue && !exalted && snapCurrencyInteger(target)<1)
+        *issue=!validCurrencyRate(trade.exalted)?Message("Exalted rate unavailable","Нет курса сферы возвышения"):
+            Message("No lower whole price within the Exalted limit","Нет меньшей целой цены в пределах лимита Exalted");
+    return result;
 }
 bool ShopOverlay::isOverlayWindow(HWND foreground) const{
     if(!foreground || foreground==game)return false;
@@ -76,6 +73,7 @@ void ShopOverlay::progress(const ImGuiViewport* vp,float sx,float sy){
 }
 bool ShopOverlay::drawLots(const PluginSDK::Context& c,int floor,const Rect& cells,const ImGuiViewport* vp,float sx,float sy){
     const auto rates=c.Prices.GetRates();
+    const TradeRates trade{rates.divineInChaos,rates.exaltedInChaos,settings.exaltedLimit()};
     const auto& style=ImGui::GetStyle();
     bool startAction=false;
 
@@ -143,7 +141,7 @@ bool ShopOverlay::drawLots(const PluginSDK::Context& c,int floor,const Rect& cel
             else if(!row.readIssue.empty())ImGui::TextWrapped("%s",row.readIssue.get(russian).c_str());
             else if(row.current.amount)ImGui::TextWrapped("%s",priceMessage(row.current).get(russian).c_str());
             else ImGui::TextUnformatted(row.attempted?tr(russian,"Unread","Не считана"):"…");
-            const auto advice=ninjaAdvice(ninjaPrices,row.cardRarity,row.englishName,row.lot,row.artName.empty()?row.copiedName:row.artName,row.current,floor,row.unidentified,excludedUniques);
+            const auto advice=ninjaAdvice(ninjaPrices,row.cardRarity,row.englishName,row.lot,row.artName.empty()?row.copiedName:row.artName,row.current,floor,row.unidentified,excludedUniques,trade.exaltedLimit);
             if(advice){
                 ImGui::PushStyleColor(ImGuiCol_Text,PluginUi::Colors().Warning);
                 ImGui::TextWrapped("poe.ninja: %s",quoteLabel(ninjaPrices.displayPrice(advice->chaos),russian).c_str());
@@ -152,7 +150,7 @@ bool ShopOverlay::drawLots(const PluginSDK::Context& c,int floor,const Rect& cel
                     ninjaPrices.league.c_str(),ninjaPrices.generatedAt.c_str());
             }
             Message discountIssue;
-            auto target=reduced(row,percent,floor,rates,&discountIssue);
+            auto target=reduced(row,percent,floor,trade,&discountIssue);
             ImGui::TableSetColumnIndex(3);
             if(row.checked && target)ImGui::TextWrapped("%s",priceMessage(*target).get(russian).c_str());
             else if(row.checked && !discountIssue.empty())ImGui::TextWrapped("%s",discountIssue.get(russian).c_str());
@@ -196,7 +194,7 @@ bool ShopOverlay::drawLots(const PluginSDK::Context& c,int floor,const Rect& cel
                 Message discountIssue;
                 std::optional<market::Price> target;
                 if(useNinja){
-                    const auto advice=ninjaAdvice(ninjaPrices,r.cardRarity,r.englishName,r.lot,r.artName.empty()?r.copiedName:r.artName,r.current,floor,r.unidentified,excludedUniques);
+                    const auto advice=ninjaAdvice(ninjaPrices,r.cardRarity,r.englishName,r.lot,r.artName.empty()?r.copiedName:r.artName,r.current,floor,r.unidentified,excludedUniques,trade.exaltedLimit);
                     if(!advice){
                         const auto* quote=ninjaPrices.findUnique(r.lot,r.artName.empty()?r.copiedName:r.artName,r.englishName);
                         if(quote && excludedUniques.contains(quote->name)){
@@ -204,7 +202,7 @@ bool ShopOverlay::drawLots(const PluginSDK::Context& c,int floor,const Rect& cel
                         }
                     }
                     target=advice && advice->canLower?advice->target:std::nullopt;
-                }else target=reduced(r,percent,floor,rates,&discountIssue);
+                }else target=reduced(r,percent,floor,trade,&discountIssue);
                 if(target)jobs.push_back({r.lot,r.current,*target,r.copiedKey,useNinja?ninjaPrices.league:std::string{}});
                 else if(!discountIssue.empty())report.push_back(listingName(r.lot)+" — "+discountIssue);
                 else report.push_back(listingName(r.lot)+(useNinja?Message(" — no recommendation below the current price"," — нет рекомендации ниже цены лота"):Message(" — no lower price available"," — нет допустимой меньшей цены")));

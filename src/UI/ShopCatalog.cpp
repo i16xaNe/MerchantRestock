@@ -32,7 +32,7 @@ void ShopOverlay::updateNinja(bool checkLeagueNow){
 void ShopOverlay::loadSettings(const std::filesystem::path& directory){
     layout.load(directory);
     blacklistFile=directory/"recommendation-blacklist.txt";
-    languageSaveFailed=!language.load(directory);
+    settingsSaveFailed=!settings.load(directory);
     excludedUniques.clear();blacklistError.clear();
     blacklistDirty=true;
     std::ifstream in(blacklistFile);
@@ -40,7 +40,7 @@ void ShopOverlay::loadSettings(const std::filesystem::path& directory){
     while(std::getline(in,name))if(!name.empty())excludedUniques.insert(name);
 }
 void ShopOverlay::syncLanguage(const PluginSDK::Context& c){
-    const bool now=language.mode()==2 || (language.mode()==0 && c.Lang.UiLanguage()=="ru");
+    const bool now=settings.mode()==2 || (settings.mode()==0 && c.Lang.UiLanguage()=="ru");
     if(now==russian)return;
     russian=now;previewAt={};retryDetailsAt={};detailRetries=0;
     for(auto& row:rows)row.description.clear();
@@ -50,12 +50,26 @@ void ShopOverlay::drawLanguage(const PluginSDK::Context& c){
     PluginUi::BeginCard("languageCard");
     PluginUi::Heading(ICON_FA_SLIDERS,tr(russian,"Menu language","Язык меню"));
     ImGui::SetNextItemWidth(std::min(ImGui::GetContentRegionAvail().x,15.f*ImGui::GetFontSize()));
-    int mode=language.mode();
+    int mode=settings.mode();
     if(PluginUi::Combo("##language",mode,{tr(russian,"Follow Fixer","Как в Fixer"),"English","Русский"})){
-        languageSaveFailed=!language.save(mode);
+        settingsSaveFailed=!settings.save(mode,settings.exaltedLimit());
         syncLanguage(c);
     }
-    if(languageSaveFailed)PluginUi::Hint(tr(russian,"Check access to the language configuration files.","Проверьте файлы настройки языка и доступ к ним."));
+    if(settingsSaveFailed)PluginUi::Hint(tr(russian,"Check access to config/settings.json.","Проверьте доступ к config/settings.json."));
+    PluginUi::EndCard();
+}
+void ShopOverlay::drawPricingSettings(){
+    PluginUi::BeginCard("exaltedLimitCard");
+    PluginUi::Heading(ICON_FA_SLIDERS,tr(russian,"Maximum Exalted per listing","Максимум Exalted за лот"));
+    int limit=settings.exaltedLimit();
+    ImGui::BeginDisabled(!jobs.empty() || (current && !scanning));
+    ImGui::SetNextItemWidth(std::min(ImGui::GetContentRegionAvail().x,8.f*ImGui::GetFontSize()));
+    if(ImGui::InputInt("##exaltedLimit",&limit,0))
+        settingsSaveFailed=!settings.save(settings.mode(),std::max(0,limit));
+    ImGui::EndDisabled();
+    PluginUi::Hint(tr(russian,"Above this limit, round down to whole Chaos. Set 0 to turn off Exalted prices.",
+        "Выше лимита цена округляется вниз в Chaos. Введите 0, чтобы отключить цены в Exalted."));
+    if(settingsSaveFailed)PluginUi::Hint(tr(russian,"Check access to config/settings.json.","Проверьте доступ к config/settings.json."));
     PluginUi::EndCard();
 }
 bool ShopOverlay::saveBlacklist(const std::set<std::string>& names){

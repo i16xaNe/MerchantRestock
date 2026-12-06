@@ -1,4 +1,4 @@
-#include "MenuLanguage.h"
+#include "ShopSettings.h"
 #include "JsonFile.h"
 #include <winrt/Windows.Data.Json.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -22,9 +22,10 @@ bool readSettings(const std::filesystem::path& file, JsonObject& result) {
 }
 }
 
-bool MenuLanguage::load(const std::filesystem::path& pluginDirectory) {
+bool ShopSettings::load(const std::filesystem::path& pluginDirectory) {
     directory = pluginDirectory;
     selected = 0;
+    limit = defaultExaltedLimit;
     if (directory.empty()) return false;
     const auto file = settingsFile(directory);
     const auto legacy = directory / "ui-language.txt";
@@ -35,6 +36,9 @@ bool MenuLanguage::load(const std::filesystem::path& pluginDirectory) {
         try {
             JsonObject settings{nullptr};
             if (!readSettings(file, settings)) return false;
+            const double cap = settings.GetNamedNumber(L"maxExaltedPerListing", defaultExaltedLimit);
+            if (cap >= 0 && cap <= std::numeric_limits<int>::max() && cap == std::floor(cap))
+                limit = static_cast<int>(cap);
             if (settings.HasKey(L"language")) {
                 const double value = settings.GetNamedNumber(L"language");
                 if (value != 0 && value != 1 && value != 2) return false;
@@ -52,11 +56,11 @@ bool MenuLanguage::load(const std::filesystem::path& pluginDirectory) {
         if (!std::getline(input, previous)) return false;
     }
     selected = previous == "ru" ? 2 : previous == "en" ? 1 : 0;
-    return save(selected);
+    return save(selected, limit);
 }
 
-bool MenuLanguage::save(int mode) {
-    if (directory.empty() || mode < 0 || mode > 2) return false;
+bool ShopSettings::save(int mode, int exaltedLimit) {
+    if (directory.empty() || mode < 0 || mode > 2 || exaltedLimit < 0) return false;
     JsonApartment apartment;
     if (!apartment.ready()) return false;
 
@@ -78,6 +82,7 @@ bool MenuLanguage::save(int mode) {
         }
         const auto values = winrt::get_activation_factory<IJsonValueStatics>(L"Windows.Data.Json.JsonValue");
         settings.SetNamedValue(L"language", values.CreateNumberValue(mode));
+        settings.SetNamedValue(L"maxExaltedPerListing", values.CreateNumberValue(exaltedLimit));
         const auto text = winrt::to_string(settings.Stringify());
         std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
         out << text << '\n';
@@ -85,6 +90,7 @@ bool MenuLanguage::save(int mode) {
         if (!out || !MoveFileExW(temporary.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
             return false;
         selected = mode;
+        limit = exaltedLimit;
         return removeLegacy(directory / "ui-language.txt");
     } catch (const winrt::hresult_error&) { return false; }
 }

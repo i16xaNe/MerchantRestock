@@ -1,5 +1,5 @@
 #pragma once
-#include "Listing.h"
+#include "TradePrice.h"
 #include <map>
 #include <set>
 #include <filesystem>
@@ -25,6 +25,6 @@ struct NinjaAdvice {
     std::optional<market::Price> target;
 };
 std::optional<NinjaAdvice> ninjaAdvice(const NinjaPrices&,int rarity,const std::string& englishName,
-    const market::Lot&,const std::string& copiedName,const market::Price&,int floor,bool unidentified=false,const std::set<std::string>& excluded={});
+    const market::Lot&,const std::string& copiedName,const market::Price&,int floor,bool unidentified=false,const std::set<std::string>& excluded={},int exaltedLimit=defaultExaltedLimit);
 std::filesystem::path fixerPricesDirectory();
 }

@@ -1,5 +1,5 @@
 #include "../src/Game/MerchantScanner.h"
-#include "../src/Core/MenuLanguage.h"
+#include "../src/Core/ShopSettings.h"
 #include <imgui_internal.h>
 #include <iostream>
 #include <stdexcept>
@@ -56,7 +56,7 @@ static void offlineUi(HMODULE module,PluginSDK::Plugin* plugin){
     frame();frame();
     check(g->TabBars.GetAliveCount()==1,"settings tab bar");
     auto* tabs=g->TabBars.GetByIndex(0);
-    check(tabs->Tabs.Size==2,"exclusions and display tabs");
+    check(tabs->Tabs.Size==3,"exclusions, display and pricing tabs");
     ImGui::ActivateItemByID(tabs->Tabs[1].ID);frame();frame();
     check(frame().find("Follow Fixer")!=std::string::npos,"default follows English Fixer");
     hostLanguage="ru";
@@ -76,6 +76,20 @@ static void offlineUi(HMODULE module,PluginSDK::Plugin* plugin){
     plugin->OnDisable();plugin->OnEnable(false);check(frame().find("Menu language")!=std::string::npos,"language survives reload");
     hostLanguage="en";choose(2);check(frame().find("Язык меню")!=std::string::npos,"Russian override");
     choose(0);check(frame().find("Follow Fixer")!=std::string::npos,"restore follow mode");
+    ImGui::ActivateItemByID(tabs->Tabs[2].ID);frame();frame();
+    check(frame().find("Maximum Exalted per listing")!=std::string::npos,"pricing settings card");
+    auto* parent=ImGui::FindWindowByName("Offline Fixer");
+    ImGuiWindow* pricingCard=nullptr;
+    for(auto* window:g->Windows)if(window->Active && window->ParentWindow==parent)pricingCard=window;
+    check(pricingCard!=nullptr,"Exalted limit input card");
+    ImGui::ActivateItemByID(ImHashStr("##exaltedLimit",0,pricingCard->ID));frame();
+    io.AddInputCharactersUTF8("120");frame();
+    io.AddKeyEvent(ImGuiKey_Enter,true);frame();io.AddKeyEvent(ImGuiKey_Enter,false);frame();
+    plugin->OnDisable();plugin->OnEnable(false);frame();
+    merchant::ShopSettings saved;
+    check(saved.load(dir) && saved.exaltedLimit()==120 && saved.mode()==0,"menu saves the Exalted limit across reloads");
+    ImGui::ActivateItemByID(tabs->Tabs[1].ID);frame();frame();choose(2);
+    check(saved.load(dir) && saved.exaltedLimit()==120 && saved.mode()==2,"language change preserves Exalted limit");
     check(!ImGui::FindWindowByName("Merchant Restock"),"legacy manager removed");
     check(ImGui::GetDrawData()->TotalVtxCount>0,"offline UI rendered");
     plugin->OnDisable();bind(plugin,nullptr);ImGui::DestroyContext(g);
@@ -86,7 +100,7 @@ static void offlineUi(HMODULE module,PluginSDK::Plugin* plugin){
     std::ofstream(legacy)<<"en\n";
     std::ofstream(config.parent_path()/"unrelated.json")<<"{}";
     std::filesystem::create_directory(dir/"config"/"settings.json.tmp");
-    merchant::MenuLanguage preference;
+    merchant::ShopSettings preference;
     check(!preference.load(dir) && preference.mode()==1 && std::filesystem::exists(legacy),
           "failed migration preserves the English preference and legacy file");
     std::filesystem::remove(dir/"config"/"settings.json.tmp");
@@ -94,12 +108,12 @@ static void offlineUi(HMODULE module,PluginSDK::Plugin* plugin){
           "successful migration preserves English and removes legacy file");
     std::ofstream(config)<<R"({"language":2,"futureOption":"keep"})";
     std::ofstream(legacy)<<"en\n";
-    check(preference.load(dir) && preference.mode()==2 && !std::filesystem::exists(legacy),"JSON wins over stale legacy preference");
-    check(preference.save(0),"save Follow Fixer to existing config");
+    check(preference.load(dir) && preference.mode()==2 && preference.exaltedLimit()==200 && !std::filesystem::exists(legacy),"JSON wins over stale legacy preference");
+    check(preference.save(0,0),"save Follow Fixer to existing config");
     std::ifstream input(config);
     std::string json{std::istreambuf_iterator<char>(input),{}};input.close();
     check(json.find("futureOption")!=json.npos && json.find("keep")!=json.npos &&
-          preference.load(dir) && preference.mode()==0,"save preserves unrelated JSON settings");
+          preference.load(dir) && preference.mode()==0 && preference.exaltedLimit()==0,"save preserves zero cap and unrelated JSON settings");
     std::filesystem::remove(config);std::filesystem::remove(dir/"config"/"unrelated.json");
     std::filesystem::remove(dir/"config");std::filesystem::remove(dir/"ange-window.txt");std::filesystem::remove(dir);
 }

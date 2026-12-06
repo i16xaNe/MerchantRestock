@@ -47,8 +47,8 @@ int keys(UINT count,INPUT* events,int){
         if(!popup)throw std::runtime_error("unexpected click outside dialog");
         if(pointer.x>850 && pointer.y<410){popup=false;return count;}
         if(pointer.x>=600 && pointer.x<700 && pointer.y<720){menu=true;return count;}
-        if(menu && pointer.x==480 && (pointer.y==745 || pointer.y==815)){
-            fieldCurrency=pointer.y==745?"Exalted Orb":"Chaos Orb";menu=false;return count;
+        if(menu && pointer.x==480 && (pointer.y==745 || pointer.y==815 || pointer.y==850)){
+            fieldCurrency=pointer.y==850?"Divine Orb":pointer.y==745?"Exalted Orb":"Chaos Orb";menu=false;return count;
         }
         if(pointer.x>350){
             if(pointer.x<715 || pointer.x>855 || pointer.y<665 || pointer.y>700 || (secondSlot && !allowTablet))
@@ -111,7 +111,7 @@ Image captureExact(HWND hwnd,RECT rect){
 Reading read(const Image&,RECT,bool,bool readMenu){
     const char* item=secondSlot?(crossbow?"Miracle Core Makeshift Crossbow":"Legendary Rite Irradiated Tablet"):"Headhunter Heavy Belt";
     Reading result{wrong && !secondSlot?"Wrong name":(secondSlot && magicTablet?"Ritual Tablet":item),emptyAmountOcr?"":badAmountOcr?"91":std::to_string(field%10000),fieldCurrency,"List Item",{}, {}};
-    if(readMenu && menu)result.options={{"Exalted Orb",{480,745}},{"Greater Exalted Orb",{480,780}},{"Chaos Orb",{480,815}}};
+    if(readMenu && menu)result.options={{"Exalted Orb",{480,745}},{"Greater Exalted Orb",{480,780}},{"Chaos Orb",{480,815}},{"Divine Orb",{480,850}}};
     return result;
 }
 using price_screen::equalText;
@@ -226,13 +226,28 @@ void shopChecks(){
         throw std::runtime_error("Ninja price display thresholds, variant ranges or missing rates");
     market::Lot unique;unique.name="Headhunter";unique.base="Heavy Belt";
     const auto offer=merchant::ninjaAdvice(quotes,3,"",unique,"",{2,"Divine Orb"},1);
-    if(!offer || offer->chaos!=41.25 || offer->target!=market::Price{41,"Chaos Orb"} ||
+    if(!offer || offer->chaos!=41.25 || offer->target!=market::Price{21,"Exalted Orb"} ||
        merchant::ninjaAdvice(quotes,2,"",unique,"",{2,"Divine Orb"},1) ||
        merchant::ninjaAdvice(quotes,3,"",unique,"",{165,"Orb of Alchemy"},1) ||
        merchant::ninjaAdvice(quotes,3,"",unique,"",{1,"Unknown currency"},1) ||
        merchant::ninjaAdvice(quotes,3,"Headhunter",unique,"Heavy Belt",{300,"Chaos Orb"},1,true,{"headhunter"}) ||
        quotes.league!="Test League")
         throw std::runtime_error("Ninja recommendation, rarity, league or currency");
+    auto recommendationPrices=quotes;
+    recommendationPrices.currencies["exalted orb"]=.031548;
+    auto recommended=[&](double value,const market::Price& current,int limit=merchant::defaultExaltedLimit){
+        recommendationPrices.items.at("headhunter heavy belt").chaos=value;
+        const auto advice=merchant::ninjaAdvice(recommendationPrices,3,"",unique,"",current,1,false,{},limit);
+        return advice?advice->target:std::nullopt;
+    };
+    if(recommended(250.9,{300,"Chaos Orb"})!=market::Price{250,"Chaos Orb"} ||
+       recommended(270,{300,"Chaos Orb"})!=market::Price{270,"Chaos Orb"} ||
+       recommended(200,{300,"Chaos Orb"})!=market::Price{2,"Divine Orb"} ||
+       recommended(2.4,{3,"Chaos Orb"})!=market::Price{76,"Exalted Orb"} ||
+       recommended(2.4,{3,"Chaos Orb"},75)!=market::Price{2,"Chaos Orb"} ||
+       recommended(.8,{1,"Chaos Orb"})!=market::Price{25,"Exalted Orb"} ||
+       recommended(137.7,{4852,"Exalted Orb"})!=market::Price{137,"Chaos Orb"})
+        throw std::runtime_error("Ninja offer must use the same trade currencies as the discount preview");
     if(const char* root=std::getenv("MR_TEST_NINJA_PRICES")){
         const auto live=merchant::NinjaPrices::load(root);
         auto price=merchant::ninjaAdvice(live,3,"",unique,"",{1000000,"Chaos Orb"},1);
@@ -275,24 +290,44 @@ void shopChecks(){
         if(!merchant::reservationLock(img,0,0,float(img.w),float(img.h),55*scale))throw std::runtime_error("padlock requires a red background");
     }
     merchant::ShopRow divine;divine.current={3,"Divine Orb"};
-    if(merchant::reduced(divine,10,1) || merchant::reduced(divine,10,1,{100,0})!=market::Price{270,"Chaos Orb"} ||
-       merchant::reduced(divine,10,1,{100,2})!=market::Price{135,"Exalted Orb"})throw std::runtime_error("fractional Divine rate handling");
+    if(merchant::reduced(divine,10,1) || merchant::reduced(divine,10,1,{100,2})!=market::Price{270,"Chaos Orb"} ||
+       merchant::reduced(divine,10,1,{125,4})!=market::Price{337,"Chaos Orb"})
+        throw std::runtime_error("fractional Divine must round down in Chaos");
     divine.current.amount=10;
     if(merchant::reduced(divine,10,1)!=market::Price{9,"Divine Orb"})throw std::runtime_error("whole Divine should stay Divine");
     merchant::ShopRow chaos;chaos.current={3,"Chaos Orb"};
-    if(merchant::reduced(chaos,20,1,{0,.03083f})!=market::Price{78,"Exalted Orb"} ||
-       merchant::reduced(chaos,20,1,{0,.125f})!=market::Price{19,"Exalted Orb"})
-        throw std::runtime_error("fractional Chaos must use the current Exalted rate before rounding");
-    for(float rate:{0.f,-1.f,std::numeric_limits<float>::quiet_NaN(),std::numeric_limits<float>::infinity()}){
-        merchant::Message issue;
-        if(merchant::reduced(chaos,20,1,{100,rate},&issue) || issue.en!="Exalted rate unavailable")
-            throw std::runtime_error("missing Exalted rate must skip a fractional Chaos discount");
-    }
-    if(merchant::reduced(chaos,20,1,{0,3}) || merchant::reduced(chaos,20,1,{0,1e-12f}))
-        throw std::runtime_error("invalid converted price accepted");
-    chaos.current.amount=5;
-    if(merchant::reduced(chaos,20,1)!=market::Price{4,"Chaos Orb"})
-        throw std::runtime_error("whole Chaos discount must stay in Chaos without a rate");
+    if(merchant::reduced(chaos,20,1,{100,.03083f})!=market::Price{78,"Exalted Orb"} ||
+       merchant::reduced(chaos,20,1)!=market::Price{2,"Chaos Orb"})
+        throw std::runtime_error("fractional Chaos uses Exalted when a rate is available");
+    chaos.current.amount=1;
+    if(merchant::reduced(chaos,20,1,{100,.03083f})!=market::Price{26,"Exalted Orb"})
+        throw std::runtime_error("sub-Chaos discount within the Exalted limit");
+    chaos.current.amount=6;
+    if(merchant::reduced(chaos,45,1,{100,.025f,200})!=market::Price{132,"Exalted Orb"} ||
+       merchant::reduced(chaos,45,1,{100,.025f,100})!=market::Price{3,"Chaos Orb"} ||
+       merchant::reduced(chaos,45,1,{100,.025f,0})!=market::Price{3,"Chaos Orb"} ||
+       merchant::reduced(chaos,50,1,{100,.025f,200})!=market::Price{3,"Chaos Orb"})
+        throw std::runtime_error("3.3 Chaos uses the configured cap; whole Chaos stays in Chaos");
+    const merchant::TradeRates boundary{100,.03125,200};
+    if(boundary.listing(6.25,8,1,"Chaos Orb")!=market::Price{200,"Exalted Orb"} ||
+       boundary.listing(6.253125,8,1,"Chaos Orb")!=market::Price{6,"Chaos Orb"})
+        throw std::runtime_error("compare Exalted equivalent against the inclusive limit before rounding");
+    chaos.current.amount=300;
+    if(merchant::reduced(chaos,10,1,{100,.03f})!=market::Price{270,"Chaos Orb"} ||
+       merchant::reduced(chaos,10,1,{108,.03f})!=market::Price{270,"Chaos Orb"} ||
+       merchant::reduced(chaos,10,1,{90,.03f})!=market::Price{3,"Divine Orb"})
+        throw std::runtime_error("2.7 and 2.5 Divine must stay in Chaos; exactly 3 must use Divine");
+    chaos.current.amount=1190;
+    if(merchant::reduced(chaos,90,1,{11.9f,.03f})!=market::Price{10,"Divine Orb"} ||
+       merchant::reduced(chaos,90,1,{11.9001f,.03f})!=market::Price{119,"Chaos Orb"})
+        throw std::runtime_error("only a whole Divine equivalent should convert at float exchange rates");
+    merchant::ShopRow exalted;exalted.current={4852,"Exalted Orb"};
+    if(merchant::reduced(exalted,10,1,{11.9f,.031548f})!=market::Price{137,"Chaos Orb"} || merchant::reduced(exalted,10,1))
+        throw std::runtime_error("large Exalted price must convert or wait for its rate");
+    exalted.current.amount=250;
+    if(merchant::reduced(exalted,20,1,{100,.03f})!=market::Price{200,"Exalted Orb"} ||
+       merchant::reduced(exalted,19,1,{100,.03f})!=market::Price{6,"Chaos Orb"})
+        throw std::runtime_error("Exalted listing limit");
     merchant::ShopRow expensive;
     expensive.current={32323232,"Orb of Alchemy"};
     if(merchant::reduced(expensive,10,1)!=market::Price{29090909,"Orb of Alchemy"})throw std::runtime_error("large price discount overflow");
@@ -615,7 +650,7 @@ void shopChecks(){
     scan();until([]{return fixture::copies==13;},"different item in the first slot interrupted scanning");
     until([&]{return fixture::pointer.x==beforeScan.x && fixture::pointer.y==beforeScan.y;},"scan did not finish and restore the cursor");
     if(fixture::opens!=1 || fixture::edits!=1)throw std::runtime_error("mismatch triggered a listing edit");
-    fixture::wrongFirstCopy=false;fixture::tabletPrice=3;fixture::tabletCurrency="Divine Orb";
+    fixture::wrongFirstCopy=false;fixture::tabletPrice=300;fixture::tabletCurrency="Chaos Orb";fixture::divineRate=90;
     scan();until([]{return fixture::copies==15;},"rescan before price change");
     for(int i=0;i<8;++i)frame();
     ImGui::ActivateItemByID(ImHashStr("##lot",0,firstRow));frame();
@@ -629,12 +664,12 @@ void shopChecks(){
     ImGui::ActivateItemByID(ImHashStr("Выбрать все уники",0,shopTabId));frame();
     ImGui::ActivateItemByID(ImHashStr("Снизить цену выбранных",0,shopTabId));
     until([]{return fixture::listClicks==2;},"second listing attempt was not submitted");
-    until([]{return fixture::listClicks==3 && fixture::copies==20 && !fixture::popup;},"blocked listing did not advance to Exalted listing");
+    until([]{return fixture::listClicks==3 && fixture::copies==20 && !fixture::popup;},"blocked listing did not advance to whole Divine listing");
     for(int i=0;i<8;++i)frame();
-    if(fixture::listed!=353232 || fixture::tabletCurrency!="Exalted Orb" || fixture::tabletPrice!=135)
-        throw std::runtime_error("incorrect posted Exalted price");
-    fixture::ignoreListing=false;fixture::tabletPrice=3;fixture::tabletCurrency="Divine Orb";
-    fixture::divineRate=125;fixture::exaltRate=4;
+    if(fixture::listed!=353232 || fixture::tabletCurrency!="Divine Orb" || fixture::tabletPrice!=3)
+        throw std::runtime_error("incorrect posted whole Divine price");
+    fixture::ignoreListing=false;fixture::tabletPrice=4852;fixture::tabletCurrency="Exalted Orb";
+    fixture::divineRate=11.9f;fixture::exaltRate=.031548f;
     scan();until([]{return fixture::copies==22;},"rescan for Chaos listing");
     for(int i=0;i<8;++i)frame();
     ImGui::ActivateItemByID(ImHashStr("Выбрать все",0,shopTabId));frame();
@@ -643,7 +678,7 @@ void shopChecks(){
     ImGui::ActivateItemByID(ImHashStr("Снизить цену выбранных",0,shopTabId));
     until([]{return fixture::listClicks==4 && fixture::copies==24 && !fixture::popup;},"reserved listing did not advance to Chaos listing");
     for(int i=0;i<8;++i)frame();
-    if(fixture::listed!=353232 || fixture::tabletCurrency!="Chaos Orb" || fixture::tabletPrice!=338 || fixture::opens!=4)
+    if(fixture::listed!=353232 || fixture::tabletCurrency!="Chaos Orb" || fixture::tabletPrice!=137 || fixture::opens!=4)
         throw std::runtime_error("reserved listing was opened or wrong Chaos price posted");
     const auto reservedTint=ImGui::GetColorU32(ImVec4(.85f,.20f,.22f,.16f));
     const auto& vertices=table->InnerWindow->DrawList->VtxBuffer;
@@ -651,7 +686,7 @@ void shopChecks(){
         throw std::runtime_error("reserved lot missing row tint");
     fixture::lockedFirst=false;
     switchAway();fixture::beltAddress+=100;
-    until([&]{return overlayText().find("338 Сфера хаоса")!=std::string::npos;},"another unchanged lot lost its price");
+    until([&]{return overlayText().find("137 Сфера хаоса")!=std::string::npos;},"another unchanged lot lost its price");
     if(fixture::copies!=24)
         throw std::runtime_error("replacement in same slot inherited a price");
     fixture::shop=false;until([&]{return !window->Active;},"merchant close left overlay visible");
@@ -664,7 +699,7 @@ void shopChecks(){
     if(!fixture::capturesInput)throw std::runtime_error("reopened overlay did not take mouse input");
     fixture::foreground=fixture::overlayWindow;fixture::pointer={10,500};frame();
     if(fixture::capturesInput || fixture::foreground!=fixture::game)throw std::runtime_error("leaving the overlay retained focus");
-    fixture::tabletPrice=3;fixture::exaltRate=.03083f;
+    fixture::tabletPrice=303;fixture::divineRate=100;fixture::exaltRate=.03083f;
     fixture::unidentifiedFirst=true;fixture::wrongFirstCopy=true;const int beforeRetry=fixture::copies;
     scan();until([&]{return fixture::copies==beforeRetry+1;},"first copy before retry");
     fixture::wrongFirstCopy=false;
@@ -688,10 +723,10 @@ void shopChecks(){
     setDiscount("20");
     ImGui::ActivateItemByID(ImHashStr("Выбрать все",0,shopTabId));frame();
     ImGui::ActivateItemByID(ImHashStr("Выбрать все уники",0,shopTabId));frame();
-    if(overlayText().find("78 Сфера возвышения")==std::string::npos)
-        throw std::runtime_error("3 Chaos with a 20 percent discount did not preview 78 Exalted");
+    if(overlayText().find("242 Сфера хаоса")==std::string::npos)
+        throw std::runtime_error("303 Chaos with a 20 percent discount did not preview 242 Chaos");
     ImGui::ActivateItemByID(ImHashStr("Снизить цену выбранных",0,shopTabId));frame();
-    until([&]{return fixture::listClicks==batchClicks+2 && fixture::tabletPrice==78 && fixture::tabletCurrency=="Exalted Orb" &&
+    until([&]{return fixture::listClicks==batchClicks+2 && fixture::tabletPrice==242 && fixture::tabletCurrency=="Chaos Orb" &&
         overlayText().find("Новая цена лота проверена.")!=std::string::npos;},"second selected lot after delayed verification and new address");
     setDiscount("10");
     std::printf("Two verified lots: %lld ms\n",(long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-batchStart).count());
@@ -701,7 +736,7 @@ void shopChecks(){
         overlayText().find("Новая цена лота проверена.")!=std::string::npos;},"explicit Ninja recommendation was not applied");
     fixture::notesAfterListing=2;fixture::recreateAfterListing=true;
     const auto clicksBeforeUnconfirmed=fixture::listClicks;
-    const auto nextTablet=(fixture::tabletPrice*9+5)/10;
+    const auto nextTablet=(fixture::tabletPrice*9)/10;
     ImGui::ActivateItemByID(ImHashStr("Выбрать все",0,shopTabId));frame();
     ImGui::ActivateItemByID(ImHashStr("Выбрать все уники",0,shopTabId));frame();
     ImGui::ActivateItemByID(ImHashStr("Снизить цену выбранных",0,shopTabId));frame();
@@ -721,7 +756,7 @@ void shopChecks(){
     until([&]{return fixture::listClicks==priorClicks+1 && overlayText().find("Новая цена лота проверена.")!=std::string::npos;},
         "unreadable price dialog blocked next selected lot");
     if(fixture::opens!=priorOpens+2 || fixture::popup || fixture::listed!=originalBelt ||
-       fixture::tabletPrice!=(nextTablet*9+5)/10 || overlayText().find("Wrong name")==std::string::npos)
+       fixture::tabletPrice!=(nextTablet*9)/10 || overlayText().find("Wrong name")==std::string::npos)
         throw std::runtime_error("unverified lot was posted or skip reason lost");
     fixture::wrong=false;fixture::badAmountOcr=true;fixture::listed=300;
     const auto afterBatch=fixture::copies;
@@ -749,7 +784,7 @@ void shopChecks(){
     }
     fixture::ignoreNextEdit=true;
     ImGui::ActivateItemByID(ImHashStr("Снизить цену выбранных",0,shopTabId));frame();
-    until([&]{return fixture::listClicks==oldClicks+1 && fixture::tabletPrice==(oldTablet*9+5)/10 &&
+    until([&]{return fixture::listClicks==oldClicks+1 && fixture::tabletPrice==(oldTablet*9)/10 &&
         overlayText().find("Подтверждено 1 из 1")!=std::string::npos;},"magic tablet with base-only price dialog and missed first edit");
     fixture::crossbow=true;fixture::magicTablet=false;fixture::badAmountOcr=true;
     fixture::tabletPrice=10800;fixture::tabletCurrency="Orb of Alchemy";
@@ -848,6 +883,25 @@ void shopChecks(){
     std::ifstream cleared(settingsDir/"recommendation-blacklist.txt");
     if(std::getline(cleared,stored))throw std::runtime_error("could not remove saved exception");cleared.close();
     std::filesystem::remove(settingsDir/"recommendation-blacklist.txt");
+    merchant::ShopSettings capSettings;
+    if(!capSettings.load(settingsDir) || !capSettings.save(0,100))throw std::runtime_error("prepare custom Exalted limit");
+    overlay.loadSettings(settingsDir);
+    fixture::exaltRate=.025f;fixture::tabletCurrency="Chaos Orb";fixture::tabletPrice=6;
+    scan();until([&]{return overlayText().find("6 Сфера хаоса")!=std::string::npos &&
+        overlayText().find("Цены: 2 из 2")!=std::string::npos;},"prepare fractional Chaos lot");
+    setDiscount("45");
+    if(overlayText().find("Снять обычные")==std::string::npos){
+        ImGui::ActivateItemByID(ImHashStr("Выбрать все",0,shopTabId));frame();
+    }
+    if(overlayText().find("3 Сфера хаоса")==std::string::npos)throw std::runtime_error("100 Exalted limit did not preview 3 Chaos");
+    if(!capSettings.save(0,200))throw std::runtime_error("update Exalted limit");
+    overlay.loadSettings(settingsDir);
+    if(overlayText().find("132 Сфера возвышения")==std::string::npos)throw std::runtime_error("200 Exalted limit did not refresh preview");
+    const auto clicksBeforeExalted=fixture::listClicks;
+    ImGui::ActivateItemByID(ImHashStr("Снизить цену выбранных",0,shopTabId));frame();
+    until([&]{return fixture::listClicks==clicksBeforeExalted+1 && fixture::tabletPrice==132 && fixture::tabletCurrency=="Exalted Orb" &&
+        overlayText().find("Подтверждено 1 из 1")!=std::string::npos;},"verify the submitted price matches the Exalted preview");
+    setDiscount("10");
     fixture::listed=300;fixture::emptyAmountOcr=true;
     scan();until([&]{return overlayText().find("300 Сфера алхимии")!=std::string::npos &&
         overlayText().find("Цены: 2 из 2")!=std::string::npos;},"prepare pending recommendation for league change");
@@ -902,6 +956,7 @@ void shopChecks(){
     auto fallback=restart({1800,1200},false);
     if(fallback.x<640 || fallback.z!=630 || fallback.w!=560)
         throw std::runtime_error("invalid layout prevented normal shop opening");
+    std::filesystem::remove(settingsDir/"config"/"settings.json");std::filesystem::remove(settingsDir/"config");
     std::filesystem::remove(settingsDir/"ange-window.txt");std::filesystem::remove(settingsDir);
     fixture::pricesOverride.clear();
     std::filesystem::remove(snapshots/"test.json");std::filesystem::remove(snapshots/"second.json");

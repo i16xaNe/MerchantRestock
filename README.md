@@ -4,6 +4,8 @@ Merchant Restock is a Windows x64 plugin for PoE 2 Fixer. Open your shop at Ange
 
 Click **Scan tab** to read your asking prices, then select the items you want to discount. For unique items, you can also apply poe.ninja price suggestions for the league selected in Fixer. Merchant Restock skips reserved items.
 
+Under **Pricing**, set the maximum Exalted price per listing (default 200). Above that limit, fractional Chaos prices round down to whole Chaos.
+
 ## Install
 
 In Fixer, open **Plugins → Plugin Manager → Add from GitHub**, paste `https://github.com/i16xaNe/MerchantRestock`, and click **Add**.
