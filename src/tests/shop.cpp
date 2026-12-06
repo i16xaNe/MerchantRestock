@@ -2034,7 +2034,7 @@ void shopChecks() {
     fixture::beltCurrency = "Divine Orb";
     fixture::listed = 700;
     std::ofstream(snapshots / "test.json")
-        << R"({"source":"poe.ninja","league":"Test League","divineInChaos":100,"exaltedInChaos":0.05,"items":{"astramentis stellar amulet":{"basetype":"stellar amulet","category":"accessory","chaos":6}}})";
+        << R"({"source":"poe.ninja","league":"Test League","divineInChaos":100,"exaltedInChaos":0.05,"items":{"astramentis stellar amulet":{"basetype":"stellar amulet","category":"accessory","chaos":6.86}}})";
     until(
         [&] {
             const auto text = overlayText();
@@ -2077,6 +2077,11 @@ void shopChecks() {
                    overlayText().find("Подтверждено 1 из 1") != std::string::npos;
         },
         "unidentified Astramentis suggestion did not post 6 Chaos over 700 Divine");
+    const auto repricedAmulet = overlayText();
+    if (repricedAmulet.find("poe.ninja: 6.86 хаос") == repricedAmulet.npos ||
+        repricedAmulet.find("Рекомендация:") != repricedAmulet.npos ||
+        repricedAmulet.find("Выставить") != repricedAmulet.npos)
+        throw std::runtime_error("an unidentified amulet already at 6 Chaos should only show its market estimate");
     if (fixture::fieldCopies <= copiesBeforeAmulet || fixture::unrelatedListingReads)
         throw std::runtime_error("unidentified base price check or single-slot SDK reads");
     fixture::nativeAmulet = false;

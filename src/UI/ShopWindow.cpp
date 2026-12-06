@@ -395,7 +395,7 @@ bool ShopOverlay::drawLots(int floor, const Rect& cells, const ImGuiViewport* vp
                     ImGui::TextUnformatted("—");
                 if (advice && advice->missingRate)
                     ImGui::TextWrapped("%s", missingExchangeRate().get(russian).c_str());
-                else if (advice && advice->target) {
+                else if (advice && advice->target && (advice->canLower || row.current.amount == 0)) {
                     ImGui::TextWrapped(tr(russian, "Suggested: %s", "Рекомендация: %s"),
                                        priceMessage(*advice->target).get(russian).c_str());
                     ImGui::BeginDisabled(scanning || !fresh || row.isLocked() || !advice->canLower ||

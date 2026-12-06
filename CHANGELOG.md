@@ -7,6 +7,7 @@
 - Select uniques and other items separately. The overlay hides while Sales History is open.
 - Discounts and unique suggestions now choose Divine, Chaos or Exalted automatically. Divine and Chaos round down.
 - Batch repricing is faster. Unidentified items can be repriced when the price dialog shows only their base name.
+- Fixed a duplicate price suggestion for unidentified uniques already listed at the suggested price.
 
 ## [1.0.3](https://github.com/i16xaNe/MerchantRestock/releases/tag/v1.0.3) — 2026-12-06
 
