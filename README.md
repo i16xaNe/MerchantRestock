@@ -12,7 +12,7 @@ The **Price age** column shows how long the current asking price has been observ
 
 ## Install
 
-In Fixer, open **Plugins → Plugin Manager → Add from GitHub**, paste `https://github.com/i16xaNe/MerchantRestock`, and click **Add**. For a manual install, close Fixer and extract [MerchantRestock.zip](https://github.com/i16xaNe/MerchantRestock/releases/latest/download/MerchantRestock.zip) into your Fixer folder. Open Fixer and enable **Merchant Restock** under **Plugins**.
+In Fixer, open **Plugins → Plugin Manager → Add from GitHub**, paste `https://github.com/i16xaNe/MerchantRestock`, and click **Add**. For a manual install, close Fixer, open [MerchantRestock.zip](https://github.com/i16xaNe/MerchantRestock/releases/latest/download/MerchantRestock.zip), and copy `MerchantRestock.dll` to `Fixer\Plugins\MerchantRestock\`. Create the folder if needed. Open Fixer and enable **Merchant Restock** under **Plugins**.
 
 ## Build
 
