@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.0.3](https://github.com/i16xaNe/MerchantRestock/releases/tag/v1.0.3) — 2026-12-06
+
+- Unique price suggestions and currency conversions now follow the source and league selected in Fixer. Switch between poe2scout and poe.ninja without restarting.
+- The shop overlay and exclusions list show the active source. Switching source or league cancels pending price changes based on the previous selection.
+
 ## [1.0.2](https://github.com/i16xaNe/MerchantRestock/releases/tag/v1.0.2) — 2026-12-06
 
 - Set a per-item Exalted limit in **Pricing**. The default is 200. Set it to 0 to disable Exalted listings.

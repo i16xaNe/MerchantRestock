@@ -36,14 +36,17 @@ try {
 
     & rc.exe /nologo "/i$PSScriptRoot/src/Art" /foItemArt.res "$PSScriptRoot/src/Art/ItemArt.rc"
     if ($LASTEXITCODE) { throw "Item art resource compilation failed." }
-    $sources = Get-ChildItem -LiteralPath "$PSScriptRoot/src" -Recurse -Filter *.cpp | ForEach-Object FullName
+    $testDir = (Get-Item -LiteralPath "$PSScriptRoot/src/tests").FullName + [IO.Path]::DirectorySeparatorChar
+    $sources = Get-ChildItem -LiteralPath "$PSScriptRoot/src" -Recurse -Filter *.cpp |
+        Where-Object { -not $_.FullName.StartsWith($testDir, [StringComparison]::OrdinalIgnoreCase) } |
+        ForEach-Object FullName
     & $compiler @flags /MP4 /DNDEBUG /DPLUGIN_EXPORTS /LD @sources @imguiSources ItemArt.res /link `
         "/OUT:$build/MerchantRestock.dll" /MACHINE:X64 /OPT:REF /OPT:ICF /INCREMENTAL:NO @libraries
     if ($LASTEXITCODE) { throw "Plugin build failed ($LASTEXITCODE)." }
 
     if ($Test) {
         $imguiObjects = $imgui | ForEach-Object { "$_.obj" }
-        & $compiler @flags "$PSScriptRoot/tests/manager.cpp" "$PSScriptRoot/tests/shop.cpp" NinjaPrices.obj ShopSettings.obj ItemArt.obj ItemArt.res MerchantScanner.obj ItemCard.obj ShopLayout.obj PriceScreen.obj @imguiObjects "/Fe:$build/verify.exe" /link /MACHINE:X64 @libraries
+        & $compiler @flags "$PSScriptRoot/src/tests/manager.cpp" "$PSScriptRoot/src/tests/shop.cpp" MarketPrices.obj ShopSettings.obj ItemArt.obj ItemArt.res MerchantScanner.obj ItemCard.obj ShopLayout.obj PriceScreen.obj @imguiObjects "/Fe:$build/verify.exe" /link /MACHINE:X64 @libraries
         if ($LASTEXITCODE) { throw "Test host build failed ($LASTEXITCODE)." }
         & "$build/verify.exe" "$build/MerchantRestock.dll"
         if ($LASTEXITCODE) { throw "Plugin verification failed ($LASTEXITCODE)." }

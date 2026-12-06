@@ -11,7 +11,7 @@ void Manager::DrawSettings(){
     const bool ru=shop.usesRussian();
     if(ImGui::BeginTabBar("##merchantSettings")){
         if(ImGui::BeginTabItem(tr(ru,"Exclusions###exclusions","Исключения###exclusions"))){
-            PluginUi::Heading(nullptr,tr(ru,"poe.ninja exclusions","Исключения poe.ninja"),tr(ru,
+            PluginUi::Heading(nullptr,tr(ru,"Recommendation exclusions","Исключения для рекомендаций"),tr(ru,
                 "Exclude selected uniques from suggested prices. Percentage discounts are still available.",
                 "Отмеченные уники исключаются из рекомендаций. Процентная скидка остаётся доступной."));
             shop.drawBlacklist(*ctx());

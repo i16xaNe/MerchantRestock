@@ -142,7 +142,7 @@ std::string rowLabel(const ShopRow& row,bool russian){
     }
     return row.displayName;
 }
-void drawUniqueCard(const UniqueArt& art,const std::string& price,bool russian){
+void drawUniqueCard(const UniqueArt& art,const std::string& price,const char* source,bool russian){
     const auto& item=art.text(russian);
     const auto theme=PluginUi::Colors();
     const float outer=std::min(ImGui::GetFontSize()*35,ImGui::GetMainViewport()->WorkSize.x-12);
@@ -156,7 +156,7 @@ void drawUniqueCard(const UniqueArt& art,const std::string& price,bool russian){
         std::istringstream lines(item.stats);
         for(std::string line;std::getline(lines,line);)centered(line,theme.Text,width);
         if(!item.lore.empty()){ImGui::Separator();centered(item.lore,theme.TextSecondary,width);}
-        if(!price.empty()){ImGui::Separator();centered("poe.ninja · "+price,theme.Accent,width);}
+        if(!price.empty()){ImGui::Separator();centered(std::string(source)+" · "+price,theme.Accent,width);}
         ImGui::EndTooltip();
     }
 }

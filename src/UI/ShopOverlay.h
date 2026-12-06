@@ -1,6 +1,6 @@
 #pragma once
 #include "../Shop/ShopRows.h"
-#include "../Core/NinjaPrices.h"
+#include "../Core/MarketPrices.h"
 #include "../Core/ShopSettings.h"
 #include "../Game/PriceScreen.h"
 #include "Language.h"
@@ -19,7 +19,7 @@ class ShopOverlay {
     enum class Step { idle, fresh, hover, copying, opening, settlingRead, reading, settlingMenu, readingMenu,
                       settlingCurrency, checkingCurrency, editing, settling, copyingOriginal, checkingOriginal, checkingField, confirming, awaitingClose, dismissing, cancelling };
     enum class Task { inspect, discount, verify };
-    struct Job {market::Lot item;market::Price before,after;std::string copiedKey,quoteLeague;};
+    struct Job {market::Lot item;market::Price before,after;std::string copiedKey;std::optional<PriceSelection> priceSelection{};};
     struct FocusSnapshot {
         int source;
         std::string header;
@@ -27,7 +27,7 @@ class ShopOverlay {
     };
     std::optional<FocusSnapshot> focusSnapshot;
     Scanner scanner;
-    NinjaPrices ninjaPrices;
+    MarketPrices marketPrices;
     std::set<std::string> excludedUniques;
     std::filesystem::path blacklistFile;
     Message blacklistError;
@@ -52,16 +52,18 @@ class ShopOverlay {
     void rebuildBlacklist();
     char uniqueSearch[128]{};
     bool saveBlacklist(const std::set<std::string>& names);
-    std::future<NinjaPrices> ninjaRead;
+    std::future<MarketPrices> priceRead;
 
-    Moment nextNinjaRead{},nextLeagueCheck{};
-    std::string loadingLeague;
-    void updateNinja(bool checkLeagueNow=false);
+    Moment nextPriceRead{},nextConfigCheck{};
+    std::filesystem::file_time_type snapshotTime{};
+    uint64_t priceRevision{},loadingRevision{};
+    void updatePrices(bool checkConfigNow=false);
     HWND game{};uint64_t area{};
     std::optional<Panel> panel;
     Rect grid,windowBox;
     std::string header;
     Message status,skipReason;
+    bool markSkippedRow{true};
     std::vector<ShopRow> rows;
     std::deque<Job> jobs;
     std::optional<Job> current;
@@ -92,11 +94,11 @@ class ShopOverlay {
     void begin(const PluginSDK::Context&,Job,Task);
     void focusAmount(const PluginSDK::Context&);
     void chooseCurrencyOrAmount(const PluginSDK::Context&);
-    void cancelLot(const PluginSDK::Context&,const Message& reason);
+    void cancelLot(const PluginSDK::Context&,const Message& reason,bool markRow=true);
     void sample(const PluginSDK::Context&,Step resultStep);
     std::string activeLabel(const PluginSDK::Context&)const;
     void draw(const PluginSDK::Context&,int floor);
-    bool drawLots(const PluginSDK::Context&,int floor,const Rect&,const ImGuiViewport*,float sx,float sy);
+    bool drawLots(int floor,const Rect&,const ImGuiViewport*,float sx,float sy);
     bool isOverlayWindow(HWND foreground) const;
     bool sendAt(POINT,bool right);
     bool move(POINT);

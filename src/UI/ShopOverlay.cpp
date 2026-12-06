@@ -155,8 +155,8 @@ void ShopOverlay::reset(){
 void ShopOverlay::stop(const PluginSDK::Context& c){
     layout.flush();
     icons.setDevice(nullptr);
-    if(ninjaRead.valid())ninjaRead.wait();
-    ninjaRead={};ninjaPrices={};loadingLeague.clear();nextNinjaRead=nextLeagueCheck={};blacklistRows.clear();blacklistDirty=true;
+    if(priceRead.valid())priceRead.wait();
+    priceRead={};marketPrices={};snapshotTime={};nextPriceRead=nextConfigCheck={};blacklistRows.clear();blacklistDirty=true;
     reset();if(reading.valid())reading.wait();reading={};suspended=false;
     report.clear();confirmed=batchSize=0;
     if(overlayInput)c.Overlay.SetWantsOverlayInput(false);overlayInput=false;
@@ -167,14 +167,14 @@ void ShopOverlay::request(const PluginSDK::Context& c){
 void ShopOverlay::begin(const PluginSDK::Context& c,Job job,Task kind){
     current=std::move(job);task=kind;retriedEdit=retriedDialog=retriedOpen=retriedSnapshot=false;step=Step::fresh;request(c);
 }
-void ShopOverlay::cancelLot(const PluginSDK::Context& c,const Message& reason){
+void ShopOverlay::cancelLot(const PluginSDK::Context& c,const Message& reason,bool markRow){
     const auto open=priceDialog(c);
-    if(!open){skip(rowFor(current->item),reason);return;}
+    if(!open){skip(markRow?rowFor(current->item):nullptr,reason);return;}
     if(!ownsDialog || !sameDialog(dialog,open)){abort(Message("The price dialog changed. Queue stopped.","Окно цены сменилось. Очередь остановлена."));return;}
     const auto rect=price_screen::dialogBands(open->first).heading;
     POINT close{LONG(rect.left+.93*(rect.right-rect.left)),LONG(rect.top+.10*(rect.bottom-rect.top))};
     if(!sendAt(close,false)){abort(Message("Could not close the price dialog.","Не удалось закрыть окно цены."));return;}
-    skipReason=reason;aim=close;step=Step::cancelling;expires=Clock::now()+2s;next=Clock::now()+120ms;
+    skipReason=reason;markSkippedRow=markRow;aim=close;step=Step::cancelling;expires=Clock::now()+2s;next=Clock::now()+120ms;
 }
 void ShopOverlay::sample(const PluginSDK::Context& c,Step resultStep){
     const auto [rect,ru]=*dialog;
@@ -258,8 +258,8 @@ void ShopOverlay::one(const PluginSDK::Context& c,const Panel& sellerPanel,POINT
             }
             if(!row && !retriedSnapshot){retriedSnapshot=true;request(c);return;}
             if(!row){skip(row,Message("Skipped: the item moved","Пропущен: предмет переместился"));return;}
-            if(task==Task::discount && !current->quoteLeague.empty() && current->quoteLeague!=ninjaPrices.league){
-                skip(row,Message("Skipped: the league changed in Fixer","Пропущен: в Fixer изменилась лига"));return;
+            if(task==Task::discount && current->priceSelection && *current->priceSelection!=marketPrices.selection){
+                skip(nullptr,Message("Skipped: price source or league changed in Fixer","Пропущен: в Fixer изменился источник цен или лига"));return;
             }
             if(task==Task::discount && row->reserved){skip(row,Message("Skipped: item is reserved","Пропущен: лот занят"));return;}
             if(priceDialog(c) || controlsBusy()){abort(Message("Close the price dialog and try again.","Закройте открытое окно цены, затем повторите."));return;}
@@ -495,10 +495,10 @@ void ShopOverlay::one(const PluginSDK::Context& c,const Panel& sellerPanel,POINT
         step=Step::confirming;
     }
     if(step==Step::confirming){
-        if(!current->quoteLeague.empty()){
-            updateNinja(true);
-            if(current->quoteLeague!=ninjaPrices.league){
-                cancelLot(c,Message("Skipped: the league changed in Fixer","Пропущен: в Fixer изменилась лига"));return;
+        if(current->priceSelection){
+            updatePrices(true);
+            if(*current->priceSelection!=marketPrices.selection){
+                cancelLot(c,Message("Skipped: price source or league changed in Fixer","Пропущен: в Fixer изменился источник цен или лига"),false);return;
             }
         }
         if(row->reserved){cancelLot(c,Message("Skipped: item is reserved","Пропущен: лот занят"));return;}
@@ -512,7 +512,7 @@ void ShopOverlay::one(const PluginSDK::Context& c,const Panel& sellerPanel,POINT
     }
     if(step==Step::cancelling){
         const auto open=priceDialog(c);
-        if(!open){skip(row,skipReason);return;}
+        if(!open){skip(markSkippedRow?row:nullptr,skipReason);return;}
         if(!sameDialog(dialog,open) || t>=expires){abort(Message("Check the open price dialog. Queue stopped.","Проверьте оставшееся окно цены. Очередь остановлена."));return;}
         next=t+65ms;return;
     }

@@ -16,7 +16,7 @@ public:
     void setDevice(void*);
     void draw(const std::vector<uint32_t>&,const std::string& key,float side);
 };
-void drawUniqueCard(const UniqueArt&,const std::string& price,bool russian);
+void drawUniqueCard(const UniqueArt&,const std::string& price,const char* source,bool russian);
 std::vector<uint32_t> readItemIcon(const std::string& path,int side);
 const UniqueArt* rowUniqueArt(const ShopRow&);
 std::string rowLabel(const ShopRow&,bool russian);

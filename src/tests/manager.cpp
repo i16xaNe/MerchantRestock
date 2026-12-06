@@ -1,5 +1,5 @@
-#include "../src/Game/MerchantScanner.h"
-#include "../src/Core/ShopSettings.h"
+#include "../Game/MerchantScanner.h"
+#include "../Core/ShopSettings.h"
 #include <imgui_internal.h>
 #include <iostream>
 #include <stdexcept>
@@ -118,6 +118,7 @@ static void offlineUi(HMODULE module,PluginSDK::Plugin* plugin){
     std::filesystem::remove(dir/"config");std::filesystem::remove(dir/"ange-window.txt");std::filesystem::remove(dir);
 }
 int wmain(int argc,wchar_t** argv){
+    std::setvbuf(stdout,nullptr,_IONBF,0);
     try{
         check(argc==2,"DLL argument");HMODULE module=LoadLibraryW(argv[1]);check(module!=nullptr,"Load DLL");
         for(auto name:{"PluginSDK_AttachHost","PluginSDK_BindImGui","CreatePlugin","DestroyPlugin","PluginSDK_GetInfo"})check(GetProcAddress(module,name)!=nullptr,name);

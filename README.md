@@ -1,18 +1,12 @@
 # Merchant Restock
 
-Merchant Restock is a Windows x64 plugin for PoE 2 Fixer. Open your shop at Ange to see the items in the active tab. Hover over an item to view its stats. The overlay supports English and Russian.
+Merchant Restock is a Windows x64 plugin for PoE 2 Fixer. Open your shop at Ange to see the items in the active tab, hover over an item to inspect its stats, and click **Scan tab** to read your asking prices. The overlay supports English and Russian.
 
-Click **Scan tab** to read your asking prices, then select the items you want to discount. For unique items, you can also apply poe.ninja price suggestions for the league selected in Fixer. Merchant Restock skips reserved items.
-
-Under **Pricing**, set the maximum Exalted price per listing (default 200). Above that limit, fractional Chaos prices round down to whole Chaos.
+Select listings to discount by a percentage, or apply market suggestions to uniques. Suggestions and currency conversions use the source and league selected in Fixer. The overlay shows both and updates when you switch between poe2scout and poe.ninja. Reserved items are skipped. Under **Pricing**, set the maximum Exalted price per listing (default 200).
 
 ## Install
 
-In Fixer, open **Plugins → Plugin Manager → Add from GitHub**, paste `https://github.com/i16xaNe/MerchantRestock`, and click **Add**.
-
-For a manual install, close Fixer and extract [MerchantRestock.zip](https://github.com/i16xaNe/MerchantRestock/releases/latest/download/MerchantRestock.zip) into your Fixer folder. Reopen Fixer and enable **Merchant Restock** under **Plugins**.
-
-[Changelog](CHANGELOG.md)
+In Fixer, open **Plugins → Plugin Manager → Add from GitHub**, paste `https://github.com/i16xaNe/MerchantRestock`, and click **Add**. For a manual install, close Fixer and extract [MerchantRestock.zip](https://github.com/i16xaNe/MerchantRestock/releases/latest/download/MerchantRestock.zip) into your Fixer folder. Open Fixer and enable **Merchant Restock** under **Plugins**.
 
 ## Build
 
@@ -23,3 +17,5 @@ Open the x64 Developer PowerShell for Visual Studio 2022 with MSVC and the Windo
 ```
 
 The script builds the plugin, runs its tests, and writes the DLL to `Plugins\MerchantRestock\MerchantRestock.dll`.
+
+[Changelog](CHANGELOG.md)

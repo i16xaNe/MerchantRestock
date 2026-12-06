@@ -6,28 +6,35 @@
 
 namespace merchant {
 using namespace std::chrono_literals;
-void ShopOverlay::updateNinja(bool checkLeagueNow){
+void ShopOverlay::updatePrices(bool checkConfigNow){
     const auto now=Clock::now();
-    if(checkLeagueNow || now>=nextLeagueCheck){
-        nextLeagueCheck=now+400ms;
-        auto selected=NinjaPrices::configuredLeague(fixerPricesDirectory());
-        if(selected!=ninjaPrices.league){
-            ninjaPrices={};ninjaPrices.league=std::move(selected);
-            blacklistDirty=true;nextNinjaRead={};
+    if(checkConfigNow || now>=nextConfigCheck){
+        nextConfigCheck=now+400ms;
+        const auto directory=fixerPricesDirectory();
+        auto selected=MarketPrices::configured(directory);
+        std::error_code ec;
+        const auto modified=selected.source.empty()?std::filesystem::file_time_type{}:
+            std::filesystem::last_write_time(selected.snapshotPath(directory),ec);
+        if(selected!=marketPrices.selection || modified!=snapshotTime){
+            ++priceRevision;snapshotTime=modified;
+            marketPrices={};marketPrices.selection=std::move(selected);
+            blacklistDirty=true;nextPriceRead={};
         }
     }
-    if(ninjaRead.valid()){
-        if(ninjaRead.wait_for(0ms)!=std::future_status::ready)return;
-        auto loaded=ninjaRead.get();
-        if(loadingLeague==ninjaPrices.league){
-            if(loaded.league==loadingLeague){
-                ninjaPrices=std::move(loaded);blacklistDirty=true;nextNinjaRead=now+1min;
-            }else nextNinjaRead=now+1s;
+    if(priceRead.valid()){
+        if(priceRead.wait_for(0ms)!=std::future_status::ready)return;
+        auto loaded=priceRead.get();
+        if(loadingRevision==priceRevision){
+            if(loaded.selection==marketPrices.selection){
+                marketPrices=std::move(loaded);blacklistDirty=true;nextPriceRead=now+1min;
+            }else nextPriceRead=now+1s;
         }
     }
-    if(ninjaPrices.league.empty() || now<nextNinjaRead)return;
-    loadingLeague=ninjaPrices.league;
-    ninjaRead=std::async(std::launch::async,[directory=fixerPricesDirectory()]{return NinjaPrices::load(directory);});
+    if(marketPrices.selection.source.empty() || now<nextPriceRead)return;
+    loadingRevision=priceRevision;
+    priceRead=std::async(std::launch::async,[directory=fixerPricesDirectory(),selection=marketPrices.selection]{
+        return MarketPrices::load(directory,selection);
+    });
 }
 void ShopOverlay::loadSettings(const std::filesystem::path& directory){
     layout.load(directory);
@@ -99,9 +106,9 @@ void ShopOverlay::rebuildBlacklist(){
         auto& row=entries[name];
         row.reference=&art;row.display=art.displayName;row.category=art.category;row.tile=art.tile;
     }
-    for(const auto& [name,quote]:ninjaPrices.uniquePrices){
+    for(const auto& [name,quote]:marketPrices.uniquePrices){
         auto& row=entries[name];
-        const auto price=ninjaPrices.displayPrice(quote.low,quote.high);
+        const auto price=marketPrices.displayPrice(quote.low,quote.high);
         row.priceLabel={price,quoteLabel(price,true)};row.high=quote.high;
         if(row.category.empty())row.category=quote.category;
     }
@@ -122,7 +129,7 @@ void ShopOverlay::rebuildBlacklist(){
 }
 void ShopOverlay::drawBlacklist(const PluginSDK::Context& c){
     icons.setDevice(c.D3DDevice);
-    updateNinja();
+    updatePrices();
     if(blacklistDirty)rebuildBlacklist();
     const auto theme=PluginUi::Colors();
     const auto& style=ImGui::GetStyle();
@@ -131,7 +138,7 @@ void ShopOverlay::drawBlacklist(const PluginSDK::Context& c){
     for(const auto& cat:uniqueCategories)
         categoryTextWidth=std::max(categoryTextWidth,ImGui::CalcTextSize(tr(russian,cat.en,cat.ru)).x);
     const float columnGap=std::max(style.ItemSpacing.x,font*.5f);
-    const char* priceHeading=tr(russian,"poe.ninja price","Цена poe.ninja");
+    const char* priceHeading=tr(russian,"Market price","Рыночная цена");
     float quoteWidth=ImGui::CalcTextSize(priceHeading).x+columnGap;
     for(const auto& entry:blacklistRows)
         if(!entry.priceLabel.empty())quoteWidth=std::max(quoteWidth,ImGui::CalcTextSize(entry.priceLabel.get(russian).c_str()).x+columnGap);
@@ -161,9 +168,10 @@ void ShopOverlay::drawBlacklist(const PluginSDK::Context& c){
     if(wide)ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
     ImGui::TextColored(theme.TextSecondary,tr(russian,"Matches %zu   ·   Excluded %zu","Найдено %zu   ·   Исключено %zu"),matches.size(),excludedUniques.size());
-    if(!ninjaPrices.league.empty()){
-        if(wide && available>ImGui::GetItemRectMax().x-ImGui::GetWindowPos().x+ImGui::CalcTextSize(ninjaPrices.league.c_str()).x+font*3)ImGui::SameLine();
-        PluginUi::StatusPill(ninjaPrices.league.c_str(),ImGui::GetColorU32(theme.Accent));
+    if(!marketPrices.selection.source.empty()){
+        const auto label=marketPrices.selection.league+" · "+marketPrices.selection.sourceName();
+        if(wide && available>ImGui::GetItemRectMax().x-ImGui::GetWindowPos().x+ImGui::CalcTextSize(label.c_str()).x+font*3)ImGui::SameLine();
+        PluginUi::StatusPill(label.c_str(),ImGui::GetColorU32(theme.Accent));
     }
     const float line=ImGui::GetTextLineHeight()+ImGui::GetTextLineHeightWithSpacing()+2*style.CellPadding.y;
     const float height=std::clamp(ImGui::GetContentRegionAvail().y,2*line,line*(matches.size()+2.f));
@@ -205,7 +213,7 @@ void ShopOverlay::drawBlacklist(const PluginSDK::Context& c){
                 }
                 ImGui::EndGroup();ImGui::EndGroup();
                 if(ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip) && row.reference)
-                    drawUniqueCard(*row.reference,row.priceLabel.get(russian),russian);
+                    drawUniqueCard(*row.reference,row.priceLabel.get(russian),marketPrices.selection.sourceName(),russian);
             }
             if(wide && ImGui::TableSetColumnIndex(2)){
                 for(const auto& cat:uniqueCategories)if(row.category==cat.key){ImGui::TextColored(theme.TextSecondary,"%s",tr(russian,cat.en,cat.ru));break;}

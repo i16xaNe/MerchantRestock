@@ -1,4 +1,6 @@
-#include "../src/UI/ShopOverlay.h"
+#include "../UI/ShopOverlay.h"
+#include "../Core/JsonFile.h"
+#include <winrt/Windows.Data.Json.h>
 #include <imgui_internal.h>
 #include <plugin_sdk/PluginUi.h>
 #include <thread>
@@ -30,7 +32,6 @@ int listed=323232,field=0,opens=0,edits=0,copies=0,fieldCopies=0;
 int listClicks=0,closePolls=0,tabletPrice=300;
 bool ignoreListing=false,allowTablet=false,menu=false,lockedFirst=false;
 std::string tabletCurrency="Chaos Orb",fieldCurrency;
-float divineRate=100,exaltRate=2;
 DWORD sequence=8;
 bool staleCopy=false,omitPrice=false,wrongFirstCopy=false,unidentifiedFirst=false;
 std::string copiedText;
@@ -172,10 +173,10 @@ static std::optional<std::pair<RECT,bool>> fixtureDialog(const PluginSDK::Contex
 #define SetCursorPos(a,b) (fixture::pointer=POINT{a,b},TRUE)
 #define GetClientRect(h,p) SetRect((p),0,0,1800,1200)
 #define SendInput fixture::keys
-#include "../src/Shop/ShopRows.cpp"
-#include "../src/UI/ShopOverlay.cpp"
-#include "../src/UI/ShopCatalog.cpp"
-#include "../src/UI/ShopWindow.cpp"
+#include "../Shop/ShopRows.cpp"
+#include "../UI/ShopOverlay.cpp"
+#include "../UI/ShopCatalog.cpp"
+#include "../UI/ShopWindow.cpp"
 #undef price_screen
 #undef fixerPricesDirectory
 void shotChecks(){
@@ -218,26 +219,26 @@ void shotChecks(){
 }
 void shopChecks(){
     shotChecks();
-    const auto quotes=merchant::NinjaPrices::load(merchant::fixturePricesDirectory());
+    const auto quotes=merchant::MarketPrices::load(merchant::fixturePricesDirectory());
     if(quotes.displayPrice(100)!="1 Divine" || quotes.displayPrice(350)!="3.5 Divine" ||
        quotes.displayPrice(99.9)!="99.9 Chaos" || quotes.displayPrice(1)!="1 Chaos" ||
        quotes.displayPrice(.5)!="0.25 Exalted" || quotes.displayPrice(20,100)!="20 Chaos – 1 Divine" ||
-       quotes.displayPrice(50,80)!="50 – 80 Chaos" || merchant::NinjaPrices{}.displayPrice(.5)!="0.5 Chaos")
+       quotes.displayPrice(50,80)!="50 – 80 Chaos" || merchant::MarketPrices{}.displayPrice(.5)!="0.5 Chaos")
         throw std::runtime_error("Ninja price display thresholds, variant ranges or missing rates");
     market::Lot unique;unique.name="Headhunter";unique.base="Heavy Belt";
-    const auto offer=merchant::ninjaAdvice(quotes,3,"",unique,"",{2,"Divine Orb"},1);
+    const auto offer=merchant::priceAdvice(quotes,3,"",unique,"",{2,"Divine Orb"},1);
     if(!offer || offer->chaos!=41.25 || offer->target!=market::Price{21,"Exalted Orb"} ||
-       merchant::ninjaAdvice(quotes,2,"",unique,"",{2,"Divine Orb"},1) ||
-       merchant::ninjaAdvice(quotes,3,"",unique,"",{165,"Orb of Alchemy"},1) ||
-       merchant::ninjaAdvice(quotes,3,"",unique,"",{1,"Unknown currency"},1) ||
-       merchant::ninjaAdvice(quotes,3,"Headhunter",unique,"Heavy Belt",{300,"Chaos Orb"},1,true,{"headhunter"}) ||
-       quotes.league!="Test League")
+       merchant::priceAdvice(quotes,2,"",unique,"",{2,"Divine Orb"},1) ||
+       merchant::priceAdvice(quotes,3,"",unique,"",{165,"Orb of Alchemy"},1) ||
+       merchant::priceAdvice(quotes,3,"",unique,"",{1,"Unknown currency"},1) ||
+       merchant::priceAdvice(quotes,3,"Headhunter",unique,"Heavy Belt",{300,"Chaos Orb"},1,true,{"headhunter"}) ||
+       quotes.selection.league!="Test League" || quotes.selection.source!="ninja")
         throw std::runtime_error("Ninja recommendation, rarity, league or currency");
     auto recommendationPrices=quotes;
     recommendationPrices.currencies["exalted orb"]=.031548;
     auto recommended=[&](double value,const market::Price& current,int limit=merchant::defaultExaltedLimit){
         recommendationPrices.items.at("headhunter heavy belt").chaos=value;
-        const auto advice=merchant::ninjaAdvice(recommendationPrices,3,"",unique,"",current,1,false,{},limit);
+        const auto advice=merchant::priceAdvice(recommendationPrices,3,"",unique,"",current,1,false,{},limit);
         return advice?advice->target:std::nullopt;
     };
     if(recommended(250.9,{300,"Chaos Orb"})!=market::Price{250,"Chaos Orb"} ||
@@ -249,9 +250,11 @@ void shopChecks(){
        recommended(137.7,{4852,"Exalted Orb"})!=market::Price{137,"Chaos Orb"})
         throw std::runtime_error("Ninja offer must use the same trade currencies as the discount preview");
     if(const char* root=std::getenv("MR_TEST_NINJA_PRICES")){
-        const auto live=merchant::NinjaPrices::load(root);
-        auto price=merchant::ninjaAdvice(live,3,"",unique,"",{1000000,"Chaos Orb"},1);
-        if(!price || !price->target)throw std::runtime_error("installed Ninja snapshot");
+        const auto live=merchant::MarketPrices::load(root);
+        auto price=merchant::priceAdvice(live,3,"",unique,"",{1000000,"Chaos Orb"},1);
+        if(live.selection!=merchant::MarketPrices::configured(root) || !price || !price->target)
+            throw std::runtime_error("installed Fixer price snapshot");
+        std::printf("Fixer prices: %s / %s, Headhunter %.2f Chaos\n",live.selection.sourceName(),live.selection.league.c_str(),price->chaos);
     }
     merchant::Frame iconFrame;iconFrame.w=iconFrame.h=1;iconFrame.grid={0,0,50,50};
     iconFrame.lots.emplace_back();
@@ -442,7 +445,6 @@ void shopChecks(){
         if(n==42){*x=480;*y=235;*w=200;*h=28;}else{*x=240;*y=210;*w=680;*h=540;}return 1;
     };
     c.Ui.Init(&host.ui,&host);
-    host.prices.get_rates=[](float* divine,float* exalt){*divine=fixture::divineRate;*exalt=fixture::exaltRate;};
     c.Prices.Init(&host.prices,&host);
     c.Overlay.Init(&host.overlay,&host,nullptr);
     merchant::Scanner iconScanner;iconScanner.request(c);
@@ -508,6 +510,16 @@ void shopChecks(){
     std::filesystem::create_directories(snapshots);
     std::filesystem::copy_file(priceFixture/"config.json",livePrices/"config.json");
     std::filesystem::copy_file(priceFixture/"snapshots"/"ninja"/"test.json",snapshots/"test.json");
+    auto writeRates=[&](double divine,double exalted){
+        using namespace winrt::Windows::Data::Json;
+        merchant::JsonApartment apartment;
+        const auto objects=winrt::get_activation_factory<IJsonObjectStatics>(L"Windows.Data.Json.JsonObject");
+        const auto values=winrt::get_activation_factory<IJsonValueStatics>(L"Windows.Data.Json.JsonValue");
+        auto json=objects.Parse(winrt::to_hstring(merchant::readJsonText(priceFixture/"snapshots"/"ninja"/"test.json")));
+        json.SetNamedValue(L"divineInChaos",values.CreateNumberValue(divine));
+        json.SetNamedValue(L"exaltedInChaos",values.CreateNumberValue(exalted));
+        std::ofstream(snapshots/"test.json")<<winrt::to_string(json.Stringify());
+    };
     fixture::pricesOverride=livePrices;
     merchant::ShopOverlay overlay;
     auto frame=[&]{ImGui::NewFrame();overlay.frame(c);ImGui::Render();std::this_thread::sleep_for(40ms);};
@@ -650,7 +662,7 @@ void shopChecks(){
     scan();until([]{return fixture::copies==13;},"different item in the first slot interrupted scanning");
     until([&]{return fixture::pointer.x==beforeScan.x && fixture::pointer.y==beforeScan.y;},"scan did not finish and restore the cursor");
     if(fixture::opens!=1 || fixture::edits!=1)throw std::runtime_error("mismatch triggered a listing edit");
-    fixture::wrongFirstCopy=false;fixture::tabletPrice=300;fixture::tabletCurrency="Chaos Orb";fixture::divineRate=90;
+    fixture::wrongFirstCopy=false;fixture::tabletPrice=300;fixture::tabletCurrency="Chaos Orb";writeRates(90,2);
     scan();until([]{return fixture::copies==15;},"rescan before price change");
     for(int i=0;i<8;++i)frame();
     ImGui::ActivateItemByID(ImHashStr("##lot",0,firstRow));frame();
@@ -669,7 +681,7 @@ void shopChecks(){
     if(fixture::listed!=353232 || fixture::tabletCurrency!="Divine Orb" || fixture::tabletPrice!=3)
         throw std::runtime_error("incorrect posted whole Divine price");
     fixture::ignoreListing=false;fixture::tabletPrice=4852;fixture::tabletCurrency="Exalted Orb";
-    fixture::divineRate=11.9f;fixture::exaltRate=.031548f;
+    writeRates(11.9,.031548);
     scan();until([]{return fixture::copies==22;},"rescan for Chaos listing");
     for(int i=0;i<8;++i)frame();
     ImGui::ActivateItemByID(ImHashStr("Выбрать все",0,shopTabId));frame();
@@ -699,7 +711,7 @@ void shopChecks(){
     if(!fixture::capturesInput)throw std::runtime_error("reopened overlay did not take mouse input");
     fixture::foreground=fixture::overlayWindow;fixture::pointer={10,500};frame();
     if(fixture::capturesInput || fixture::foreground!=fixture::game)throw std::runtime_error("leaving the overlay retained focus");
-    fixture::tabletPrice=303;fixture::divineRate=100;fixture::exaltRate=.03083f;
+    fixture::tabletPrice=303;writeRates(100,.03083);
     fixture::unidentifiedFirst=true;fixture::wrongFirstCopy=true;const int beforeRetry=fixture::copies;
     scan();until([&]{return fixture::copies==beforeRetry+1;},"first copy before retry");
     fixture::wrongFirstCopy=false;
@@ -731,7 +743,7 @@ void shopChecks(){
     setDiscount("10");
     std::printf("Two verified lots: %lld ms\n",(long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-batchStart).count());
     fixture::recreateAfterListing=false;
-    ImGui::ActivateItemByID(ImHashStr("###ninja",0,firstRow));frame();
+    ImGui::ActivateItemByID(ImHashStr("###suggested",0,firstRow));frame();
     until([&]{return fixture::listed==165 && fixture::listClicks==batchClicks+3 &&
         overlayText().find("Новая цена лота проверена.")!=std::string::npos;},"explicit Ninja recommendation was not applied");
     fixture::notesAfterListing=2;fixture::recreateAfterListing=true;
@@ -886,7 +898,7 @@ void shopChecks(){
     merchant::ShopSettings capSettings;
     if(!capSettings.load(settingsDir) || !capSettings.save(0,100))throw std::runtime_error("prepare custom Exalted limit");
     overlay.loadSettings(settingsDir);
-    fixture::exaltRate=.025f;fixture::tabletCurrency="Chaos Orb";fixture::tabletPrice=6;
+    writeRates(100,.025);fixture::tabletCurrency="Chaos Orb";fixture::tabletPrice=6;
     scan();until([&]{return overlayText().find("6 Сфера хаоса")!=std::string::npos &&
         overlayText().find("Цены: 2 из 2")!=std::string::npos;},"prepare fractional Chaos lot");
     setDiscount("45");
@@ -906,21 +918,45 @@ void shopChecks(){
     scan();until([&]{return overlayText().find("300 Сфера алхимии")!=std::string::npos &&
         overlayText().find("Цены: 2 из 2")!=std::string::npos;},"prepare pending recommendation for league change");
     const auto originalClicks=fixture::listClicks,originalEdits=fixture::edits,oldFieldCopies=fixture::fieldCopies;
-    ImGui::ActivateItemByID(ImHashStr("###ninja",0,firstRow));
+    ImGui::ActivateItemByID(ImHashStr("###suggested",0,firstRow));
     until([&]{return fixture::edits>originalEdits;},"prepare recommendation before List Item");
     if(fixture::fieldCopies<=oldFieldCopies)throw std::runtime_error("empty OCR allowed an edit without checking the original amount");
-    std::ofstream(livePrices/"config.json")<<R"({"league":"second","leagueValue":"Second League"})";
-    until([&]{return !fixture::popup && overlayText().find("в Fixer изменилась лига")!=std::string::npos;},"old league recommendation submitted");
-    if(fixture::listClicks!=originalClicks || fixture::listed!=300)throw std::runtime_error("previous league price was posted");
+    const auto scoutDir=livePrices/"snapshots"/"scout";
+    std::filesystem::create_directories(scoutDir);
+    std::ofstream(livePrices/"config.json")<<R"({"source":"scout","league":"test","leagueValue":"Test League"})";
+    until([&]{return !fixture::popup && overlayText().find("изменился источник цен или лига")!=std::string::npos;},"old source recommendation submitted");
+    if(fixture::listClicks!=originalClicks || fixture::listed!=300 || overlayText().find("poe.ninja:")!=std::string::npos ||
+       !merchant::MarketPrices::load(livePrices).items.empty())throw std::runtime_error("missing Scout snapshot used Ninja prices");
+    std::filesystem::copy_file(snapshots/"test.json",scoutDir/"test.json");
+    if(!merchant::MarketPrices::load(livePrices).items.empty())throw std::runtime_error("accepted a snapshot from another source");
+    std::ofstream(scoutDir/"test.json")<<R"({"source":"poe2scout","league":"Test League","divineInChaos":80,"exaltedInChaos":0.05,"items":{"headhunter heavy belt":{"basetype":"heavy belt","category":"accessory","chaos":24.5},"orb of alchemy":{"category":"currency","chaos":0.25}}})";
+    until([&]{auto text=overlayText();return text.find("poe2scout: 24.5")!=text.npos && text.find("98 Сфера алхимии")!=text.npos;},
+        "shop did not use Scout prices after a source-only change");
     auto* shopTabs=ImGui::GetCurrentContext()->TabBars.GetByKey(shopTabId);
+    if(!shopTabs || !std::strstr(ImGui::TabBarGetTabName(shopTabs,&shopTabs->Tabs[0]),"Test League · poe2scout"))
+        throw std::runtime_error("selected source missing from shop tab");
+    settingsFrame();const auto scoutCatalog=settingsFrame();
+    const auto scoutRates=merchant::MarketPrices::load(livePrices).tradeRates();
+    if(scoutCatalog.find("24.5 хаос")==scoutCatalog.npos ||
+       scoutCatalog.find("41.25")!=scoutCatalog.npos || scoutRates.divine!=80 || scoutRates.exalted!=.05)
+        throw std::runtime_error("Scout catalog or exchange rates did not follow Fixer");
+    std::filesystem::copy_file(priceFixture/"config.json",livePrices/"config.json",std::filesystem::copy_options::overwrite_existing);
+    until([&]{return overlayText().find("poe.ninja: 41.25")!=std::string::npos;},"switching back did not restore Ninja");
+    const auto beforeLeagueChange=fixture::edits;
+    ImGui::ActivateItemByID(ImHashStr("###suggested",0,firstRow));
+    until([&]{return fixture::edits>beforeLeagueChange;},"prepare pending recommendation for league-only change");
+    std::ofstream(livePrices/"config.json")<<R"({"league":"second","leagueValue":"Second League"})";
+    until([&]{return !fixture::popup && overlayText().find("изменился источник цен или лига")!=std::string::npos;},"old league recommendation submitted");
+    if(fixture::listClicks!=originalClicks || fixture::listed!=300)throw std::runtime_error("previous league price was posted");
+    shopTabs=ImGui::GetCurrentContext()->TabBars.GetByKey(shopTabId);
     if(!shopTabs || !std::strstr(ImGui::TabBarGetTabName(shopTabs,&shopTabs->Tabs[0]),"Second League"))
         throw std::runtime_error("new league missing from the shop tab");
     settingsFrame();auto missing=settingsFrame();
-    if(merchant::NinjaPrices::configuredLeague(livePrices)!="Second League" || missing.find("Охотник за головами")==missing.npos ||
+    if(merchant::MarketPrices::configured(livePrices).league!="Second League" || missing.find("Охотник за головами")==missing.npos ||
        missing.find("Нет оценки")==missing.npos || missing.find("41.25")!=missing.npos)
         throw std::runtime_error("old price survived before the new league snapshot arrived");
     std::filesystem::copy_file(snapshots/"test.json",snapshots/"second.json");
-    if(!merchant::NinjaPrices::load(livePrices).items.empty())throw std::runtime_error("accepted a snapshot from another league");
+    if(!merchant::MarketPrices::load(livePrices).items.empty())throw std::runtime_error("accepted a snapshot from another league");
     std::ofstream(snapshots/"second.json")<<R"({"source":"poe.ninja","league":"Second League","divineInChaos":100,"items":{"headhunter heavy belt":{"basetype":"heavy belt","category":"accessory","chaos":67}}})";
     until([&]{return settingsFrame().find("67 хаос")!=std::string::npos;},"new league snapshot did not load");
     std::filesystem::copy_file(priceFixture/"config.json",livePrices/"config.json",std::filesystem::copy_options::overwrite_existing);
@@ -960,6 +996,7 @@ void shopChecks(){
     std::filesystem::remove(settingsDir/"ange-window.txt");std::filesystem::remove(settingsDir);
     fixture::pricesOverride.clear();
     std::filesystem::remove(snapshots/"test.json");std::filesystem::remove(snapshots/"second.json");
+    std::filesystem::remove(scoutDir/"test.json");std::filesystem::remove(scoutDir);
     std::filesystem::remove(snapshots);std::filesystem::remove(livePrices/"snapshots");
     std::filesystem::remove(livePrices/"config.json");std::filesystem::remove(livePrices);
 }

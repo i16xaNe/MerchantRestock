@@ -71,9 +71,15 @@ void ShopOverlay::progress(const ImGuiViewport* vp,float sx,float sy){
         ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoFocusOnAppearing|ImGuiWindowFlags_AlwaysAutoResize);
     ImGui::TextWrapped("%s",label.c_str());ImGui::End();
 }
-bool ShopOverlay::drawLots(const PluginSDK::Context& c,int floor,const Rect& cells,const ImGuiViewport* vp,float sx,float sy){
-    const auto rates=c.Prices.GetRates();
-    const TradeRates trade{rates.divineInChaos,rates.exaltedInChaos,settings.exaltedLimit()};
+bool ShopOverlay::drawLots(int floor,const Rect& cells,const ImGuiViewport* vp,float sx,float sy){
+    const auto trade=marketPrices.tradeRates(settings.exaltedLimit());
+    auto discount=[&](const ShopRow& row,Message& issue)->std::optional<market::Price>{
+        const auto& currency=row.current.currency;
+        if(marketPrices.currencies.empty() && (currency=="Divine Orb" || currency=="Chaos Orb" || currency=="Exalted Orb")){
+            issue=Message("Waiting for Fixer prices","Ожидаю цены Fixer");return {};
+        }
+        return reduced(row,percent,floor,trade,&issue);
+    };
     const auto& style=ImGui::GetStyle();
     bool startAction=false;
 
@@ -111,7 +117,7 @@ bool ShopOverlay::drawLots(const PluginSDK::Context& c,int floor,const Rect& cel
     const float tableHeight=std::max(2*rowHeight,remaining-controls);
     std::vector<ShopRow*> visible;
     for(auto& row:rows){
-        if(row.cardRarity==0 && row.copiedKey.empty() && ninjaPrices.matchesUniqueBase(row.lot,row.englishName))
+        if(row.cardRarity==0 && row.copiedKey.empty() && marketPrices.matchesUniqueBase(row.lot,row.englishName))
             row.cardRarity=3;
         visible.push_back(&row);
     }
@@ -141,16 +147,16 @@ bool ShopOverlay::drawLots(const PluginSDK::Context& c,int floor,const Rect& cel
             else if(!row.readIssue.empty())ImGui::TextWrapped("%s",row.readIssue.get(russian).c_str());
             else if(row.current.amount)ImGui::TextWrapped("%s",priceMessage(row.current).get(russian).c_str());
             else ImGui::TextUnformatted(row.attempted?tr(russian,"Unread","Не считана"):"…");
-            const auto advice=ninjaAdvice(ninjaPrices,row.cardRarity,row.englishName,row.lot,row.artName.empty()?row.copiedName:row.artName,row.current,floor,row.unidentified,excludedUniques,trade.exaltedLimit);
+            const auto advice=priceAdvice(marketPrices,row.cardRarity,row.englishName,row.lot,row.artName.empty()?row.copiedName:row.artName,row.current,floor,row.unidentified,excludedUniques,trade.exaltedLimit);
             if(advice){
                 ImGui::PushStyleColor(ImGuiCol_Text,PluginUi::Colors().Warning);
-                ImGui::TextWrapped("poe.ninja: %s",quoteLabel(ninjaPrices.displayPrice(advice->chaos),russian).c_str());
+                ImGui::TextWrapped("%s: %s",marketPrices.selection.sourceName(),quoteLabel(marketPrices.displayPrice(advice->chaos),russian).c_str());
                 ImGui::PopStyleColor();
                 if(ImGui::IsItemHovered())ImGui::SetTooltip(tr(russian,"Estimate by item name. Rolls can affect its price.\n%s  %s","Оценка по названию предмета. Роллы могут влиять на цену.\n%s  %s"),
-                    ninjaPrices.league.c_str(),ninjaPrices.generatedAt.c_str());
+                    marketPrices.selection.league.c_str(),marketPrices.generatedAt.c_str());
             }
             Message discountIssue;
-            auto target=reduced(row,percent,floor,trade,&discountIssue);
+            auto target=discount(row,discountIssue);
             ImGui::TableSetColumnIndex(3);
             if(row.checked && target)ImGui::TextWrapped("%s",priceMessage(*target).get(russian).c_str());
             else if(row.checked && !discountIssue.empty())ImGui::TextWrapped("%s",discountIssue.get(russian).c_str());
@@ -158,8 +164,8 @@ bool ShopOverlay::drawLots(const PluginSDK::Context& c,int floor,const Rect& cel
             if(advice && advice->target){
                 ImGui::TextWrapped(tr(russian,"Suggested: %s","Рекомендация: %s"),priceMessage(*advice->target).get(russian).c_str());
                 ImGui::BeginDisabled(scanning || !fresh || row.reserved || !advice->canLower || !row.readIssue.empty());
-                if(ImGui::SmallButton(tr(russian,"List item###ninja","Выставить###ninja"))){
-                    report.clear();jobs.push_back({row.lot,row.current,*advice->target,row.copiedKey,ninjaPrices.league});
+                if(ImGui::SmallButton(tr(russian,"List item###suggested","Выставить###suggested"))){
+                    report.clear();jobs.push_back({row.lot,row.current,*advice->target,row.copiedKey,marketPrices.selection});
                     startBatch();status=Message("Checking selected listing.","Проверяю цену выбранного лота.");startAction=true;
                 }
                 ImGui::EndDisabled();
@@ -183,7 +189,7 @@ bool ShopOverlay::drawLots(const PluginSDK::Context& c,int floor,const Rect& cel
     selectGroup(false,tr(russian,"Select all","Выбрать все"),tr(russian,"Clear non-uniques","Снять обычные"));ImGui::SameLine();
     selectGroup(true,tr(russian,"Select all uniques","Выбрать все уники"),tr(russian,"Clear uniques","Снять уники"));
     ImGui::SetNextItemWidth(55);ImGui::InputInt(tr(russian,"Discount, %","Скидка, %"),&percent,0);percent=std::clamp(percent,1,100);
-    auto action=[&](const char* label,bool uniqueOnly,bool useNinja){
+    auto action=[&](const char* label,bool uniqueOnly,bool useSuggested){
         auto selected=[&](const ShopRow& r){return r.checked && eligible(r) && (!uniqueOnly || r.cardRarity==3);};
         ImGui::BeginDisabled(!fresh || !std::any_of(rows.begin(),rows.end(),selected));
         if(ImGui::Button(label)){
@@ -193,19 +199,22 @@ bool ShopOverlay::drawLots(const PluginSDK::Context& c,int floor,const Rect& cel
                 if(!selected(r))continue;
                 Message discountIssue;
                 std::optional<market::Price> target;
-                if(useNinja){
-                    const auto advice=ninjaAdvice(ninjaPrices,r.cardRarity,r.englishName,r.lot,r.artName.empty()?r.copiedName:r.artName,r.current,floor,r.unidentified,excludedUniques,trade.exaltedLimit);
+                if(useSuggested){
+                    const auto advice=priceAdvice(marketPrices,r.cardRarity,r.englishName,r.lot,r.artName.empty()?r.copiedName:r.artName,r.current,floor,r.unidentified,excludedUniques,trade.exaltedLimit);
                     if(!advice){
-                        const auto* quote=ninjaPrices.findUnique(r.lot,r.artName.empty()?r.copiedName:r.artName,r.englishName);
+                        const auto* quote=marketPrices.findUnique(r.lot,r.artName.empty()?r.copiedName:r.artName,r.englishName);
                         if(quote && excludedUniques.contains(quote->name)){
-                            report.push_back(listingName(r.lot)+Message(" — excluded from poe.ninja recommendations"," — в списке исключений poe.ninja"));continue;
+                            report.push_back(listingName(r.lot)+Message(" — excluded from recommendations"," — в списке исключений рекомендаций"));continue;
                         }
                     }
                     target=advice && advice->canLower?advice->target:std::nullopt;
-                }else target=reduced(r,percent,floor,trade,&discountIssue);
-                if(target)jobs.push_back({r.lot,r.current,*target,r.copiedKey,useNinja?ninjaPrices.league:std::string{}});
+                }else target=discount(r,discountIssue);
+                if(target){
+                    const bool usesMarket=useSuggested || r.current.currency=="Divine Orb" || r.current.currency=="Chaos Orb" || r.current.currency=="Exalted Orb";
+                    jobs.push_back({r.lot,r.current,*target,r.copiedKey,usesMarket?std::optional{marketPrices.selection}:std::nullopt});
+                }
                 else if(!discountIssue.empty())report.push_back(listingName(r.lot)+" — "+discountIssue);
-                else report.push_back(listingName(r.lot)+(useNinja?Message(" — no recommendation below the current price"," — нет рекомендации ниже цены лота"):Message(" — no lower price available"," — нет допустимой меньшей цены")));
+                else report.push_back(listingName(r.lot)+(useSuggested?Message(" — no recommendation below the current price"," — нет рекомендации ниже цены лота"):Message(" — no lower price available"," — нет допустимой меньшей цены")));
             }
             startBatch();startAction=!jobs.empty();status=startAction?Message("Checking the original price.","Проверяю исходную цену."):Message("No listings to reprice.","Нет лотов для переоценки.");
         }
@@ -251,14 +260,15 @@ void ShopOverlay::draw(const PluginSDK::Context& c,int floor){
     bool startAction=false;
     if(ImGui::Begin(tr(russian,"Ange's shop###MerchantLiveShop","Лавка Ange###MerchantLiveShop"),nullptr,ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoCollapse|ImGuiWindowFlags_NoFocusOnAppearing)){
         if(ImGui::BeginTabBar("##merchantViews",ImGuiTabBarFlags_FittingPolicyScroll)){
-            const auto& league=ninjaPrices.league;
-            const std::string source=league.empty()?tr(russian,"League unavailable","Лига недоступна"):league;
+            const auto& selection=marketPrices.selection;
+            const std::string source=selection.source.empty()?tr(russian,"Price source unavailable","Источник цен недоступен"):
+                selection.league+" · "+selection.sourceName();
             const auto lotsTab=(header.empty()?std::string(tr(russian,"Listings","Лоты")):(tr(russian,"Tab ","Вкладка ")+header))+" · "+source+"###shopLots";
             if(ImGui::BeginTabItem(lotsTab.c_str(),nullptr,ImGuiTabItemFlags_NoPushId)){
-                startAction=drawLots(c,floor,cells,vp,sx,sy);
+                startAction=drawLots(floor,cells,vp,sx,sy);
                 ImGui::EndTabItem();
             }
-            if(ImGui::BeginTabItem(tr(russian,"poe.ninja exclusions###shopExclusions","Исключения poe.ninja###shopExclusions"),nullptr,ImGuiTabItemFlags_NoPushId)){
+            if(ImGui::BeginTabItem(tr(russian,"Exclusions###shopExclusions","Исключения###shopExclusions"),nullptr,ImGuiTabItemFlags_NoPushId)){
                 drawBlacklist(c);
                 ImGui::EndTabItem();
             }
@@ -380,7 +390,7 @@ void ShopOverlay::frame(const PluginSDK::Context& c){
         }
     }
     if(!panel){release();return;}
-    updateNinja();
+    updatePrices();
     bool click=(GetAsyncKeyState(VK_LBUTTON)&0x8000)!=0;
     bool nav=false;for(int key:{VK_LEFT,VK_RIGHT,VK_NEXT,VK_PRIOR})nav|=(GetAsyncKeyState(key)&0x8000)!=0;
     if(foreground==game && ((!mouseDown && click && !windowBox.contains(float(mouse.x),float(mouse.y)) && panel->rect.contains(float(mouse.x),float(mouse.y)) &&

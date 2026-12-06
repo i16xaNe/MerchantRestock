@@ -1,4 +1,4 @@
-#include "NinjaPrices.h"
+#include "MarketPrices.h"
 #include "JsonFile.h"
 #include <winrt/Windows.Data.Json.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -22,29 +22,38 @@ std::filesystem::path fixerPricesDirectory(){
     if(!length || length>=32768)return {};
     return std::filesystem::path(exe).parent_path()/L"Configs/prices";
 }
-namespace {
-std::pair<std::string,std::string> readLeague(const IJsonObjectStatics& objects,const std::filesystem::path& directory){
-    const auto config=objects.Parse(winrt::to_hstring(readJsonText(directory/"config.json")));
-    return {field(config,L"league"),field(config,L"leagueValue")};
+const char* PriceSelection::sourceName() const {
+    if(source=="scout")return "poe2scout";
+    if(source=="ninja")return "poe.ninja";
+    return "";
 }
+std::filesystem::path PriceSelection::snapshotPath(const std::filesystem::path& directory) const {
+    return directory/"snapshots"/source/(slug+".json");
 }
-std::string NinjaPrices::configuredLeague(const std::filesystem::path& directory){
+PriceSelection MarketPrices::configured(const std::filesystem::path& directory){
     JsonApartment apartment;
     if(!apartment.ready() || directory.empty())return {};
-    try{return readLeague(winrt::get_activation_factory<IJsonObjectStatics>(L"Windows.Data.Json.JsonObject"),directory).second;}
+    try{
+        const auto objects=winrt::get_activation_factory<IJsonObjectStatics>(L"Windows.Data.Json.JsonObject");
+        const auto config=objects.Parse(winrt::to_hstring(readJsonText(directory/"config.json")));
+        PriceSelection selected{lower(winrt::to_string(config.GetNamedString(L"source",L"ninja"))),field(config,L"league"),field(config,L"leagueValue")};
+        if(selected.source=="poe.ninja")selected.source="ninja";
+        if(selected.source=="poe2scout")selected.source="scout";
+        if(!*selected.sourceName() || selected.league.empty() || selected.slug.empty() ||
+           selected.slug.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=std::string::npos)return {};
+        return selected;
+    }
     catch(const winrt::hresult_error&){return {};}
 }
-NinjaPrices NinjaPrices::load(const std::filesystem::path& directory){
-    if(directory.empty())return {};
+MarketPrices MarketPrices::load(const std::filesystem::path& directory,const PriceSelection& selection){
+    if(directory.empty() || selection.source.empty())return {};
     JsonApartment apartment;
     if(!apartment.ready())return {};
     try{
         const auto objects=winrt::get_activation_factory<IJsonObjectStatics>(L"Windows.Data.Json.JsonObject");
-        auto [slug,name]=readLeague(objects,directory);
-        if(slug.empty() || slug.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=slug.npos)return {};
-        const auto snapshot=objects.Parse(winrt::to_hstring(readJsonText(directory/"snapshots"/"ninja"/(slug+".json"))));
-        if(field(snapshot,L"source")!="poe.ninja" || name.empty() || lower(field(snapshot,L"league"))!=lower(name))return {};
-        NinjaPrices prices;prices.league=name;prices.generatedAt=field(snapshot,L"generatedAt");
+        const auto snapshot=objects.Parse(winrt::to_hstring(readJsonText(selection.snapshotPath(directory))));
+        if(lower(field(snapshot,L"source"))!=selection.sourceName() || lower(field(snapshot,L"league"))!=lower(selection.league))return {};
+        MarketPrices prices;prices.selection=selection;prices.generatedAt=field(snapshot,L"generatedAt");
         for(const auto& entry:snapshot.GetNamedObject(L"items")){
             const auto item=entry.Value().GetObject();
             const auto value=item.GetNamedNumber(L"chaos",0);
@@ -72,7 +81,14 @@ NinjaPrices NinjaPrices::load(const std::filesystem::path& directory){
         return prices;
     }catch(const winrt::hresult_error&){return {};}
 }
-std::string NinjaPrices::displayPrice(double lowChaos,double highChaos) const{
+TradeRates MarketPrices::tradeRates(int exaltedLimit) const{
+    auto rate=[&](const char* name){
+        const auto it=currencies.find(name);
+        return it==currencies.end()?0.0:it->second;
+    };
+    return {rate("divine orb"),rate("exalted orb"),exaltedLimit};
+}
+std::string MarketPrices::displayPrice(double lowChaos,double highChaos) const{
     if(!std::isfinite(lowChaos) || lowChaos<=0)return "—";
     auto amount=[&](double chaos){
         const char* unit="Chaos";
@@ -100,7 +116,7 @@ std::string NinjaPrices::displayPrice(double lowChaos,double highChaos) const{
     }
     return first+" "+unit;
 }
-bool NinjaPrices::matchesUniqueBase(const market::Lot& item,const std::string& englishName) const{
+bool MarketPrices::matchesUniqueBase(const market::Lot& item,const std::string& englishName) const{
     const auto base=lower(item.base);
     if(base.empty() || items.empty())return false;
     for(const auto* name:{&item.name,&englishName}){
@@ -109,7 +125,7 @@ bool NinjaPrices::matchesUniqueBase(const market::Lot& item,const std::string& e
     }
     return false;
 }
-const UniqueQuote* NinjaPrices::findUnique(const market::Lot& item,const std::string& copiedName,const std::string& englishName) const{
+const UniqueQuote* MarketPrices::findUnique(const market::Lot& item,const std::string& copiedName,const std::string& englishName) const{
     const auto base=lower(item.base);
     for(const auto& name:{copiedName,item.name,englishName}){
         const auto key=lower(name);
@@ -120,7 +136,7 @@ const UniqueQuote* NinjaPrices::findUnique(const market::Lot& item,const std::st
     }
     return nullptr;
 }
-std::optional<NinjaAdvice> ninjaAdvice(const NinjaPrices& prices,int rarity,const std::string& englishName,
+std::optional<PriceAdvice> priceAdvice(const MarketPrices& prices,int rarity,const std::string& englishName,
         const market::Lot& item,const std::string& copiedName,const market::Price& listed,int floor,bool unidentified,const std::set<std::string>& excluded,int exaltedLimit){
     if(rarity!=3 || prices.items.empty())return {};
     const auto unit=prices.currencies.find(lower(listed.currency));
@@ -131,11 +147,7 @@ std::optional<NinjaAdvice> ninjaAdvice(const NinjaPrices& prices,int rarity,cons
     const double current=unit==prices.currencies.end()?0.0:listed.amount*unit->second;
     const bool aboveMarket=current>quote*(1+1e-6);
     if(quote<=0 || (!unidentified && !aboveMarket))return {};
-    auto rate=[&](const char* name){
-        auto it=prices.currencies.find(name);
-        return it==prices.currencies.end()?0.0:it->second;
-    };
-    const TradeRates trade{rate("divine orb"),rate("exalted orb"),exaltedLimit};
+    const auto trade=prices.tradeRates(exaltedLimit);
     const double limit=aboveMarket?current*(1-1e-6):std::numeric_limits<double>::infinity();
     auto target=trade.listing(quote,limit,floor,listed.currency);
     if(listed.currency!="Chaos Orb" && listed.currency!="Divine Orb" && listed.currency!="Exalted Orb" &&
@@ -146,7 +158,7 @@ std::optional<NinjaAdvice> ninjaAdvice(const NinjaPrices& prices,int rarity,cons
            (!target || std::abs(value-quote)<=std::abs(target->amount*trade.inChaos(target->currency)-quote)+quote*1e-6))
             target=market::Price{static_cast<int>(count),listed.currency};
     }
-    NinjaAdvice advice{quote,aboveMarket && target.has_value(),target};
+    PriceAdvice advice{quote,aboveMarket && target.has_value(),target};
     return advice;
 }
 }
