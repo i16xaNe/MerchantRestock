@@ -17,7 +17,7 @@ class ShopLayout {
     bool applyOnOpen{true};
     std::chrono::steady_clock::time_point retryAt{};
 
-public:
+  public:
     void load(const std::filesystem::path& directory);
     void apply(const ImGuiViewport& view, ImVec2 defaultPos, ImVec2 defaultSize);
     void observe(const ImGuiViewport& view, ImVec2 pos, ImVec2 size);

@@ -24,11 +24,13 @@ void ShopLayout::load(const std::filesystem::path& directory) {
 
 void ShopLayout::apply(const ImGuiViewport& view, ImVec2 pos, ImVec2 size) {
     const auto origin = view.WorkPos, area = view.WorkSize;
-    if (area.x <= 0 || area.y <= 0) return;
+    if (area.x <= 0 || area.y <= 0)
+        return;
     const ImVec2 minimum{std::min(320.f, area.x), std::min(240.f, area.y)};
     ImGui::SetNextWindowSizeConstraints(minimum, area);
-    if (!applyOnOpen && lastOrigin.x == origin.x && lastOrigin.y == origin.y &&
-        lastSize.x == area.x && lastSize.y == area.y) return;
+    if (!applyOnOpen && lastOrigin.x == origin.x && lastOrigin.y == origin.y && lastSize.x == area.x &&
+        lastSize.y == area.y)
+        return;
 
     if (placement) {
         const auto& p = *placement;
@@ -48,25 +50,29 @@ void ShopLayout::apply(const ImGuiViewport& view, ImVec2 pos, ImVec2 size) {
 }
 
 void ShopLayout::observe(const ImGuiViewport& view, ImVec2 pos, ImVec2 size) {
-    if (view.WorkSize.x < 1 || view.WorkSize.y < 1 || size.x < 1 || size.y < 1) return;
-    placement = Placement{
-        int(std::lround(pos.x - view.WorkPos.x)), int(std::lround(pos.y - view.WorkPos.y)),
-        int(std::lround(size.x)), int(std::lround(size.y)),
-        int(std::lround(view.WorkSize.x)), int(std::lround(view.WorkSize.y))
-    };
+    if (view.WorkSize.x < 1 || view.WorkSize.y < 1 || size.x < 1 || size.y < 1)
+        return;
+    placement = Placement{int(std::lround(pos.x - view.WorkPos.x)),
+                          int(std::lround(pos.y - view.WorkPos.y)),
+                          int(std::lround(size.x)),
+                          int(std::lround(size.y)),
+                          int(std::lround(view.WorkSize.x)),
+                          int(std::lround(view.WorkSize.y))};
 }
 
 void ShopLayout::flush() {
-    if (file.empty() || !placement || placement == written) return;
+    if (file.empty() || !placement || placement == written)
+        return;
     const auto now = std::chrono::steady_clock::now();
-    if (now < retryAt) return;
+    if (now < retryAt)
+        return;
     auto temporary = file;
     temporary += L".tmp";
     const auto& p = *placement;
     std::ofstream out(temporary, std::ios::trunc);
     out.imbue(std::locale::classic());
-    out << p.x << ' ' << p.y << ' ' << p.width << ' ' << p.height << ' '
-        << p.viewWidth << ' ' << p.viewHeight << '\n';
+    out << p.x << ' ' << p.y << ' ' << p.width << ' ' << p.height << ' ' << p.viewWidth << ' ' << p.viewHeight
+        << '\n';
     out.close();
     if (out && MoveFileExW(temporary.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING))
         written = p;

@@ -8,10 +8,14 @@ class ShopSettings {
     int selected{};
     int limit{defaultExaltedLimit};
 
-public:
+  public:
     bool load(const std::filesystem::path& pluginDirectory);
     bool save(int mode, int exaltedLimit);
-    int mode() const { return selected; }
-    int exaltedLimit() const { return limit; }
+    int mode() const {
+        return selected;
+    }
+    int exaltedLimit() const {
+        return limit;
+    }
 };
 }

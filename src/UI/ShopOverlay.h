@@ -14,12 +14,37 @@ struct ImGuiViewport;
 namespace merchant {
 struct UniqueArt;
 class ShopOverlay {
-    using Clock=std::chrono::steady_clock;
-    using Moment=Clock::time_point;
-    enum class Step { idle, fresh, hover, copying, opening, settlingRead, reading, settlingMenu, readingMenu,
-                      settlingCurrency, checkingCurrency, editing, settling, copyingOriginal, checkingOriginal, checkingField, confirming, awaitingClose, dismissing, cancelling };
+    using Clock = std::chrono::steady_clock;
+    using Moment = Clock::time_point;
+    enum class Step {
+        idle,
+        fresh,
+        hover,
+        copying,
+        opening,
+        settlingRead,
+        reading,
+        settlingMenu,
+        readingMenu,
+        settlingCurrency,
+        checkingCurrency,
+        editing,
+        settling,
+        copyingOriginal,
+        checkingOriginal,
+        checkingField,
+        confirming,
+        awaitingClose,
+        dismissing,
+        cancelling
+    };
     enum class Task { inspect, discount, verify };
-    struct Job {market::Lot item;market::Price before,after;std::string copiedKey;std::optional<PriceSelection> priceSelection{};};
+    struct Job {
+        market::Lot item;
+        market::Price before, after;
+        std::string copiedKey;
+        std::optional<PriceSelection> priceSelection{};
+    };
     struct FocusSnapshot {
         int source;
         std::string header;
@@ -31,12 +56,12 @@ class ShopOverlay {
     std::set<std::string> excludedUniques;
     std::filesystem::path blacklistFile;
     Message blacklistError;
-    bool russian{},settingsSaveFailed{};
+    bool russian{}, settingsSaveFailed{};
     ShopSettings settings;
     IconRenderer icons;
     ShopLayout layout;
     struct BlacklistRow {
-        std::string name,display,category;
+        std::string name, display, category;
         Message priceLabel;
         const UniqueArt* reference{};
         std::wstring searchKey;
@@ -54,59 +79,67 @@ class ShopOverlay {
     bool saveBlacklist(const std::set<std::string>& names);
     std::future<MarketPrices> priceRead;
 
-    Moment nextPriceRead{},nextConfigCheck{};
+    Moment nextPriceRead{}, nextConfigCheck{};
     std::filesystem::file_time_type snapshotTime{};
-    uint64_t priceRevision{},loadingRevision{};
-    void updatePrices(bool checkConfigNow=false);
-    HWND game{};uint64_t area{};
+    uint64_t priceRevision{}, loadingRevision{};
+    void updatePrices(bool checkConfigNow = false);
+    HWND game{};
+    uint64_t area{};
     std::optional<Panel> panel;
-    Rect grid,windowBox;
+    Rect grid, windowBox;
     std::string header;
-    Message status,skipReason;
+    Message status, skipReason;
     bool markSkippedRow{true};
     std::vector<ShopRow> rows;
     std::deque<Job> jobs;
     std::optional<Job> current;
     std::future<price_screen::Reading> reading;
-    std::optional<std::pair<RECT,bool>> dialog;
-    Step step{Step::idle};Task task{Task::inspect};
-    bool pending{},fresh{},ownsDialog{},haveCursor{},scanning{},overlayInput{},mouseDown{},keyDown{},suspended{};
-    bool hideDuringScan{},yieldingInput{},retriedCopy{},retriedDialog{},retriedOpen{},retriedEdit{},retriedSnapshot{},listingDismissed{};
-    Moment focusDeadline{},nextFocusAttempt{};
+    std::optional<std::pair<RECT, bool>> dialog;
+    Step step{Step::idle};
+    Task task{Task::inspect};
+    bool pending{}, fresh{}, ownsDialog{}, haveCursor{}, scanning{}, overlayInput{}, mouseDown{}, keyDown{},
+        suspended{};
+    bool hideDuringScan{}, yieldingInput{}, retriedCopy{}, retriedDialog{}, retriedOpen{}, retriedEdit{},
+        retriedSnapshot{}, listingDismissed{};
+    Moment focusDeadline{}, nextFocusAttempt{};
     DWORD clipboardBefore{};
     int detailRetries{};
     Moment retryDetailsAt{};
-    int percent{10},batchSize{},confirmed{};
+    int percent{10}, batchSize{}, confirmed{};
     std::vector<Message> report;
     void startBatch();
-    void progress(const ImGuiViewport*,float,float);
-    POINT savedCursor{},aim{};
-    Moment panelMissingSince{},probeAt{},previewAt{},readAt{},expires{},next{},lastMove{};
+    void progress(const ImGuiViewport*, float, float);
+    POINT savedCursor{}, aim{};
+    Moment panelMissingSince{}, probeAt{}, previewAt{}, readAt{}, expires{}, next{}, lastMove{};
     Moment manualDialogProbeAt{};
     bool manualPriceOpen{};
-    POINT lastMouse{};bool namedFrame{};
+    POINT lastMouse{};
+    bool namedFrame{};
     std::optional<int> inventorySource;
     void abort(const Message& reason);
-    void skip(ShopRow* row,const Message& reason);
+    void skip(ShopRow* row, const Message& reason);
     void reset();
     void request(const PluginSDK::Context&);
-    void one(const PluginSDK::Context&,const Panel&,POINT);
-    void begin(const PluginSDK::Context&,Job,Task);
+    void one(const PluginSDK::Context&, const Panel&, POINT);
+    void begin(const PluginSDK::Context&, Job, Task);
     void focusAmount(const PluginSDK::Context&);
     void chooseCurrencyOrAmount(const PluginSDK::Context&);
-    void cancelLot(const PluginSDK::Context&,const Message& reason,bool markRow=true);
-    void sample(const PluginSDK::Context&,Step resultStep);
-    std::string activeLabel(const PluginSDK::Context&)const;
-    void draw(const PluginSDK::Context&,int floor);
-    bool drawLots(int floor,const Rect&,const ImGuiViewport*,float sx,float sy);
+    void cancelLot(const PluginSDK::Context&, const Message& reason, bool markRow = true);
+    void sample(const PluginSDK::Context&, Step resultStep);
+    std::string activeLabel(const PluginSDK::Context&) const;
+    void draw(const PluginSDK::Context&, int floor);
+    bool drawLots(int floor, const Rect&, const ImGuiViewport*, float sx, float sy);
     bool isOverlayWindow(HWND foreground) const;
-    bool sendAt(POINT,bool right);
+    bool sendAt(POINT, bool right);
     bool move(POINT);
     Message listingName(const market::Lot&);
     ShopRow* rowFor(const market::Lot&);
-public:
+
+  public:
     void syncLanguage(const PluginSDK::Context&);
-    bool usesRussian()const{return russian;}
+    bool usesRussian() const {
+        return russian;
+    }
     void drawLanguage(const PluginSDK::Context&);
     void drawPricingSettings();
     void loadSettings(const std::filesystem::path& directory);
