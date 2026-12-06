@@ -9,3 +9,13 @@ Click **Scan tab** to read your asking prices, then select the items you want to
 In Fixer, open **Plugins → Plugin Manager → Add from GitHub**, paste `https://github.com/i16xaNe/MerchantRestock`, and click **Add**.
 
 For a manual install, close Fixer and extract [MerchantRestock.zip](https://github.com/i16xaNe/MerchantRestock/releases/latest/download/MerchantRestock.zip) into your Fixer folder. Reopen Fixer and enable **Merchant Restock** under **Plugins**.
+
+## Build
+
+Open the x64 Developer PowerShell for Visual Studio 2022 with MSVC and the Windows SDK installed. Pass the `POEFixer` folder from the [Fixer SDK example](https://github.com/POEFixer/ExamplePlugin/tree/84ac5ccfb3f9f06c259e38c684bf5d9b834e0204) to the build script.
+
+```powershell
+.\build.ps1 -Sdk 'C:\SDK\ExamplePlugin\POEFixer' -Test
+```
+
+The script builds the plugin, runs its tests, and writes the DLL to `Plugins\MerchantRestock\MerchantRestock.dll`.

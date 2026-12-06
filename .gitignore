@@ -1,0 +1,12 @@
+.build/
+build/
+package/
+Plugins/*/*.dll
+MerchantRestock-*-win-x64.zip
+MerchantRestock.zip
+*.sqlite
+*.sqlite-journal
+manager.cfg
+merchant-settings.export
+scanner.log
+

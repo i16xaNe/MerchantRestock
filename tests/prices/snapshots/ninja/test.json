@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "source": "poe.ninja",
+  "league": "Test League",
+  "generatedAt": "2026-12-05T12:00:00Z",
+  "divineInChaos": 100,
+  "exaltedInChaos": 2,
+  "items": {
+    "grand spectrum ruby": {"basetype": "ruby", "category": "jewel", "chaos": 100},
+    "grand spectrum emerald": {"basetype": "emerald", "category": "jewel", "chaos": 20},
+    "redbeak": {"basetype": "shortsword", "category": "weapon", "chaos": 8},
+    "headhunter heavy belt": {
+      "basetype": "heavy belt",
+      "category": "accessory",
+      "chaos": 41.25
+    },
+    "orb of alchemy": {
+      "category": "currency",
+      "chaos": 0.25
+    },
+    "heavy belt": {
+      "category": "accessory",
+      "chaos": 2
+    }
+  }
+}

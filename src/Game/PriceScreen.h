@@ -1,0 +1,28 @@
+#pragma once
+#include <windows.h>
+#include <string>
+#include <vector>
+
+namespace price_screen {
+struct Image {
+    int x{}, y{}, w{}, h{};
+    std::vector<unsigned char> bgra;
+};
+struct Line { std::string text; POINT center{}; };
+struct Reading {
+    std::string item, amount, currency, button, error;
+    std::vector<Line> options;
+};
+struct DialogBands {RECT heading,footer;};
+inline DialogBands dialogBands(RECT panel){
+    const LONG w=panel.right-panel.left,h=panel.bottom-panel.top;
+    const LONG band=w>=1.53*h && w<=1.8*h?h:LONG(w*.60+.5);
+    return {{panel.left,panel.top,panel.right,panel.top+band},
+            {panel.left,panel.bottom-band,panel.right,panel.bottom}};
+}
+Image capture(HWND game, RECT dialog);
+Image captureExact(HWND game, RECT region);
+
+Reading read(const Image& image, RECT dialog, bool russian, bool menu);
+bool equalText(const std::string& left,const std::string& right);
+}
