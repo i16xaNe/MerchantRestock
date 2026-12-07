@@ -6,7 +6,7 @@
 POEFIXER_PLUGIN_INFO(
     "MerchantRestock",
     "Merchant Restock",
-    "1.0.5",
+    "1.0.6",
     "i16xaNe",
     "View asking prices and locks in your Ange shop and lower selected prices by a percentage or "
     "with unique price suggestions from Fixer's selected source.")

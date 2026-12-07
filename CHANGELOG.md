@@ -1,36 +1,43 @@
 # Changelog
 
-## [1.0.5](https://github.com/i16xaNe/MerchantRestock/releases/tag/v1.0.5) — 2026-12-07
+## 1.0.6
 
-- Fixed a bug that caused some items to be skipped during repricing.
-- Checkboxes are easier to see, selected rows are highlighted, and locked items show a padlock.
+- Added a Visual Studio 2022 solution for building the Windows x64 plugin.
+- Moved discount calculations into the pricing module and separated shop focus, tab refresh and price dialog handling. Updated the setup and build instructions.
 
-## [1.0.4](https://github.com/i16xaNe/MerchantRestock/releases/tag/v1.0.4) — 2026-12-06
+## 1.0.5
 
-- Open Ange's shop to see asking prices, currencies and locks instantly in Fixer build 395 or later.
-- View each item's price history and filter by hours or days at its current price. History survives restarts.
-- Select uniques and other items separately. The overlay hides while Sales History is open.
-- Discounts and unique suggestions now choose Divine, Chaos or Exalted automatically. Divine and Chaos round down.
-- Batch repricing is faster. Unidentified items can be repriced when the price dialog shows only their base name.
-- Fixed a duplicate price suggestion for unidentified uniques already listed at the suggested price.
+- Fixed an item matching issue that caused some listings to be skipped during repricing.
+- Made checkboxes easier to see, highlighted selected rows and added a padlock to locked listings.
 
-## [1.0.3](https://github.com/i16xaNe/MerchantRestock/releases/tag/v1.0.3) — 2026-12-06
+## 1.0.4
 
-- Unique price suggestions and currency conversions now follow the source and league selected in Fixer. Switch between poe2scout and poe.ninja without restarting.
-- The shop overlay and exclusions list show the active source. Switching source or league cancels pending price changes based on the previous selection.
+- Fixer build 395 and later supply asking prices, currencies and lock states when the shop tab opens.
+- Added persistent price history and a filter for hours or days at the current price.
+- Added separate selection for uniques and other items. The overlay hides while Sales History is open.
+- Discounts and unique suggestions now choose Divine, Chaos or Exalted automatically. Divine and Chaos amounts round down.
+- Sped up batch repricing and improved matching for unidentified items when the price dialog shows only the base name.
+- Removed the duplicate suggestion when an unidentified unique is already listed at its suggested price.
 
-## [1.0.2](https://github.com/i16xaNe/MerchantRestock/releases/tag/v1.0.2) — 2026-12-06
+## 1.0.3
 
-- Set a per-item Exalted limit in **Pricing**. The default is 200. Set it to 0 to disable Exalted listings.
-- For prices below 1 Divine, discounts and poe.ninja suggestions convert fractional Chaos to Exalted within the limit. Above the limit, they round down to whole Chaos.
-- Prices worth a whole number of Divine Orbs are listed in Divine.
+- Unique suggestions and exchange rates follow the source and league selected in Fixer. Switching between poe2scout and poe.ninja takes effect immediately.
+- The shop overlay and exclusions list show the active source. Changing source or league cancels pending changes calculated with the previous selection.
 
-## [1.0.1](https://github.com/i16xaNe/MerchantRestock/releases/tag/v1.0.1) — 2026-12-06
+## 1.0.2
 
-- If a discount gives a fractional Chaos price, the plugin now lists the item in Exalted using Fixer's rate. Whole prices stay in Chaos.
-- If the rate is missing, the plugin skips the item.
+- Added a per-item Exalted limit in **Pricing**. It defaulted to 200, with zero disabling Exalted listings.
+- For prices below one Divine, discounts and poe.ninja suggestions converted fractional Chaos amounts to Exalted within the limit. Amounts above the limit rounded down to whole Chaos.
+- Prices worth a whole number of Divine Orbs were listed in Divine.
 
-## [1.0.0](https://github.com/i16xaNe/MerchantRestock/releases/tag/v1.0.0) — 2026-12-06
+## 1.0.1
 
-- Scan asking prices in the active Ange shop tab and apply percentage discounts to selected listings.
-- Reprice uniques using poe.ninja suggestions for the selected league, manage exclusions, and skip reserved items.
+- Discounts that produced fractional Chaos amounts used Fixer's exchange rate to list in Exalted. Whole Chaos amounts stayed in Chaos.
+- Listings were skipped when the required exchange rate was unavailable.
+
+## 1.0.0
+
+- Added asking price scans and percentage discounts for selected listings in the active Ange shop tab.
+- Added poe.ninja price suggestions for uniques, an exclusions list and handling for reserved items.
+
+[Release dates and downloads](https://github.com/i16xaNe/MerchantRestock/releases)
