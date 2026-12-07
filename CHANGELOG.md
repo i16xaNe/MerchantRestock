@@ -2,9 +2,8 @@
 
 ## [1.0.5](https://github.com/i16xaNe/MerchantRestock/releases/tag/v1.0.5) — 2026-12-07
 
-- Fixed repricing for items whose names were misread, including rare gloves and boots.
-- The plugin now checks that List Item is still visible before clicking. If the button disappears or moves, the queue stops.
-- Clearer checkboxes, highlighted selections and lock icons make listings easier to read. The overlay also adapts to narrow windows.
+- Fixed a bug that caused some items to be skipped during repricing.
+- Checkboxes are easier to see, selected rows are highlighted, and locked items show a padlock.
 
 ## [1.0.4](https://github.com/i16xaNe/MerchantRestock/releases/tag/v1.0.4) — 2026-12-06
 
