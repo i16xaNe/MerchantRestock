@@ -570,6 +570,11 @@ static std::optional<std::pair<RECT, bool>> locatePriceDialog(const PluginSDK::C
         }
     return {};
 }
+bool sameDialog(const std::optional<std::pair<RECT, bool>>& a,
+                       const std::optional<std::pair<RECT, bool>>& b) {
+    return a && b && a->second == b->second && EqualRect(&a->first, &b->first);
+}
+
 std::optional<std::pair<RECT, bool>> priceDialog(const PluginSDK::Context& c) {
     Node root{};
     return locatePriceDialog(c, root);

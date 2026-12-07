@@ -1,6 +1,6 @@
-#include "../Game/MerchantScanner.h"
-#include "../Core/ShopSettings.h"
-#include "../Core/ListingHistory.h"
+#include "Game/MerchantScanner.h"
+#include "Core/ShopSettings.h"
+#include "Core/ListingHistory.h"
 #include <imgui_internal.h>
 #include <array>
 #include <iostream>

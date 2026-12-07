@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Art" />
+    <Filter Include="Core" />
+    <Filter Include="Game" />
+    <Filter Include="Shop" />
+    <Filter Include="UI" />
+    <Filter Include="ImGui" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="MerchantRestock.cpp" />
+    <ClCompile Include="src\Art\ItemArt.cpp">
+      <Filter>Art</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Core\ListingHistory.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Core\MarketPrices.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Core\ShopSettings.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Game\MerchantScanner.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Game\PriceScreen.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Game\ShopInput.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Shop\ListingMatch.cpp">
+      <Filter>Shop</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Shop\PriceDialog.cpp">
+      <Filter>Shop</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Shop\RepricingQueue.cpp">
+      <Filter>Shop</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Shop\ShopController.cpp">
+      <Filter>Shop</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Shop\ShopRows.cpp">
+      <Filter>Shop</Filter>
+    </ClCompile>
+    <ClCompile Include="src\UI\ItemCard.cpp">
+      <Filter>UI</Filter>
+    </ClCompile>
+    <ClCompile Include="src\UI\ShopCatalog.cpp">
+      <Filter>UI</Filter>
+    </ClCompile>
+    <ClCompile Include="src\UI\ShopLayout.cpp">
+      <Filter>UI</Filter>
+    </ClCompile>
+    <ClCompile Include="src\UI\ShopWindow.cpp">
+      <Filter>UI</Filter>
+    </ClCompile>
+    <ClCompile Include="$(FIXER_SDK)\imgui\imgui.cpp">
+      <Filter>ImGui</Filter>
+    </ClCompile>
+    <ClCompile Include="$(FIXER_SDK)\imgui\imgui_draw.cpp">
+      <Filter>ImGui</Filter>
+    </ClCompile>
+    <ClCompile Include="$(FIXER_SDK)\imgui\imgui_tables.cpp">
+      <Filter>ImGui</Filter>
+    </ClCompile>
+    <ClCompile Include="$(FIXER_SDK)\imgui\imgui_widgets.cpp">
+      <Filter>ImGui</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="src\Art\ItemArt.h">
+      <Filter>Art</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Core\JsonFile.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Core\Listing.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Core\ListingHistory.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Core\MarketPrices.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Core\ShopSettings.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Core\TradePrice.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Game\MerchantScanner.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Game\PriceScreen.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Game\ShopInput.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Shop\ListingMatch.h">
+      <Filter>Shop</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Shop\ShopController.h">
+      <Filter>Shop</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Shop\ShopRows.h">
+      <Filter>Shop</Filter>
+    </ClInclude>
+    <ClInclude Include="src\UI\ItemCard.h">
+      <Filter>UI</Filter>
+    </ClInclude>
+    <ClInclude Include="src\UI\Language.h">
+      <Filter>UI</Filter>
+    </ClInclude>
+    <ClInclude Include="src\UI\SelectionCheckbox.h">
+      <Filter>UI</Filter>
+    </ClInclude>
+    <ClInclude Include="src\UI\ShopLayout.h">
+      <Filter>UI</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="src\Art\ItemArt.rc">
+      <Filter>Art</Filter>
+    </ResourceCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="src\Art\inventory.rgba">
+      <Filter>Art</Filter>
+    </None>
+    <None Include="src\Art\inventory.tsv">
+      <Filter>Art</Filter>
+    </None>
+    <None Include="src\Art\unique-cards.txt">
+      <Filter>Art</Filter>
+    </None>
+  </ItemGroup>
+</Project>

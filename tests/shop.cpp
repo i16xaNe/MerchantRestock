@@ -1,5 +1,6 @@
-#include "../UI/ShopOverlay.h"
-#include "../Core/JsonFile.h"
+#include "Shop/ShopController.h"
+#include "Shop/ListingMatch.h"
+#include "Core/JsonFile.h"
 #include <winrt/Windows.Data.Json.h>
 #include <imgui_internal.h>
 #include <plugin_sdk/PluginUi.h>
@@ -322,10 +323,13 @@ static std::optional<std::pair<RECT, bool>> fixtureDialog(const PluginSDK::Conte
 #define SetCursorPos(a, b) (fixture::pointer = POINT{a, b}, TRUE)
 #define GetClientRect(h, p) SetRect((p), 0, 0, 1800, 1200)
 #define SendInput fixture::keys
-#include "../Shop/ShopRows.cpp"
-#include "../UI/ShopOverlay.cpp"
-#include "../UI/ShopCatalog.cpp"
-#include "../UI/ShopWindow.cpp"
+#include "Shop/ShopRows.cpp"
+#include "Game/ShopInput.cpp"
+#include "Shop/ShopController.cpp"
+#include "Shop/RepricingQueue.cpp"
+#include "Shop/PriceDialog.cpp"
+#include "UI/ShopCatalog.cpp"
+#include "UI/ShopWindow.cpp"
 #undef price_screen
 #undef fixerPricesDirectory
 #undef scanner
@@ -1096,7 +1100,7 @@ void shopChecks() {
         std::ofstream(snapshots / "test.json") << winrt::to_string(json.Stringify());
     };
     fixture::pricesOverride = livePrices;
-    merchant::ShopOverlay overlay;
+    merchant::ShopController overlay;
     auto frame = [&] {
         ImGui::NewFrame();
         overlay.frame(c);
@@ -2280,7 +2284,7 @@ void shopChecks() {
         unsigned char* atlas{};
         int w{}, h{};
         io.Fonts->GetTexDataAsRGBA32(&atlas, &w, &h);
-        merchant::ShopOverlay restarted;
+        merchant::ShopController restarted;
         restarted.loadSettings(settingsDir);
         auto draw = [&] {
             ImGui::NewFrame();

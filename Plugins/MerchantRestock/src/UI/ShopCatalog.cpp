@@ -1,4 +1,4 @@
-#include "ShopOverlay.h"
+#include "../Shop/ShopController.h"
 #include "SelectionCheckbox.h"
 #include <fstream>
 #include <winrt/base.h>
@@ -7,7 +7,7 @@
 
 namespace merchant {
 using namespace std::chrono_literals;
-void ShopOverlay::updatePrices(bool checkConfigNow) {
+void ShopController::updatePrices(bool checkConfigNow) {
     const auto now = Clock::now();
     if (checkConfigNow || now >= nextConfigCheck) {
         nextConfigCheck = now + 400ms;
@@ -47,7 +47,7 @@ void ShopOverlay::updatePrices(bool checkConfigNow) {
                                return MarketPrices::load(directory, selection);
                            });
 }
-void ShopOverlay::loadSettings(const std::filesystem::path& directory) {
+void ShopController::loadSettings(const std::filesystem::path& directory) {
     layout.load(directory);
     history.configure(directory);
     blacklistFile = directory / "recommendation-blacklist.txt";
@@ -61,7 +61,7 @@ void ShopOverlay::loadSettings(const std::filesystem::path& directory) {
         if (!name.empty())
             excludedUniques.insert(name);
 }
-void ShopOverlay::syncLanguage(const PluginSDK::Context& c) {
+void ShopController::syncLanguage(const PluginSDK::Context& c) {
     const bool now = settings.mode() == 2 || (settings.mode() == 0 && c.Lang.UiLanguage() == "ru");
     if (now == russian)
         return;
@@ -75,7 +75,7 @@ void ShopOverlay::syncLanguage(const PluginSDK::Context& c) {
         for (auto& row : focusSnapshot->rows)
             row.description.clear();
 }
-void ShopOverlay::drawLanguage(const PluginSDK::Context& c) {
+void ShopController::drawLanguage(const PluginSDK::Context& c) {
     PluginUi::BeginCard("languageCard");
     PluginUi::Heading(ICON_FA_SLIDERS, tr(russian, "Menu language", "Язык меню"));
     ImGui::SetNextItemWidth(std::min(ImGui::GetContentRegionAvail().x, 15.f * ImGui::GetFontSize()));
@@ -90,7 +90,7 @@ void ShopOverlay::drawLanguage(const PluginSDK::Context& c) {
             tr(russian, "Check access to config/settings.json.", "Проверьте доступ к config/settings.json."));
     PluginUi::EndCard();
 }
-bool ShopOverlay::saveBlacklist(const std::set<std::string>& names) {
+bool ShopController::saveBlacklist(const std::set<std::string>& names) {
     auto temp = blacklistFile;
     temp += ".tmp";
     std::ofstream out(temp, std::ios::trunc);
@@ -126,7 +126,7 @@ static std::wstring searchKey(const std::string& value) {
         CharLowerBuffW(result.data(), DWORD(result.size()));
     return result;
 }
-void ShopOverlay::rebuildBlacklist() {
+void ShopController::rebuildBlacklist() {
     std::map<std::string, BlacklistRow> entries;
     for (const auto& [name, art] : inventoryUniques()) {
         auto& row = entries[name];
@@ -163,7 +163,7 @@ void ShopOverlay::rebuildBlacklist() {
     });
     blacklistDirty = false;
 }
-void ShopOverlay::drawBlacklist(const PluginSDK::Context& c) {
+void ShopController::drawBlacklist(const PluginSDK::Context& c) {
     icons.setDevice(c.D3DDevice);
     updatePrices();
     if (blacklistDirty)

@@ -41,21 +41,20 @@ try {
     $imgui = 'imgui', 'imgui_widgets', 'imgui_tables', 'imgui_draw'
     $imguiSources = $imgui | ForEach-Object { Join-Path "$sdkRoot/imgui" "$_.cpp" }
     $libraries = 'user32.lib', 'imm32.lib', 'gdi32.lib', 'windowsapp.lib', 'winsqlite3.lib'
-    $binary = Join-Path $PSScriptRoot 'Plugins/MerchantRestock/MerchantRestock.dll'
+    $plugin = Join-Path $PSScriptRoot 'Plugins/MerchantRestock'
+    $src = Join-Path $plugin 'src'
+    $binary = Join-Path $plugin 'MerchantRestock.dll'
 
-    & rc.exe /nologo "/i$PSScriptRoot/src/Art" /foItemArt.res "$PSScriptRoot/src/Art/ItemArt.rc"
+    & rc.exe /nologo "/i$src/Art" /foItemArt.res "$src/Art/ItemArt.rc"
     if ($LASTEXITCODE) { throw "Item art resource compilation failed." }
-    $testDir = (Get-Item -LiteralPath "$PSScriptRoot/src/tests").FullName + [IO.Path]::DirectorySeparatorChar
-    $sources = Get-ChildItem -LiteralPath "$PSScriptRoot/src" -Recurse -Filter *.cpp |
-        Where-Object { -not $_.FullName.StartsWith($testDir, [StringComparison]::OrdinalIgnoreCase) } |
-        ForEach-Object FullName
+    $sources = @(Join-Path $plugin 'MerchantRestock.cpp') + @(Get-ChildItem -LiteralPath $src -Recurse -Filter *.cpp | ForEach-Object FullName)
     & $compiler @flags /MP4 /DNDEBUG /DPLUGIN_EXPORTS /LD @sources @imguiSources ItemArt.res /link `
         "/OUT:$build/MerchantRestock.dll" /MACHINE:X64 /OPT:REF /OPT:ICF /INCREMENTAL:NO @libraries
     if ($LASTEXITCODE) { throw "Plugin build failed ($LASTEXITCODE)." }
 
     if ($Test) {
         $imguiObjects = $imgui | ForEach-Object { "$_.obj" }
-        & $compiler @flags "$PSScriptRoot/src/tests/manager.cpp" "$PSScriptRoot/src/tests/shop.cpp" MarketPrices.obj ShopSettings.obj ListingHistory.obj ItemArt.obj ItemArt.res MerchantScanner.obj ItemCard.obj ShopLayout.obj PriceScreen.obj @imguiObjects "/Fe:$build/verify.exe" /link /MACHINE:X64 @libraries
+        & $compiler @flags "/I$src" "$PSScriptRoot/tests/manager.cpp" "$PSScriptRoot/tests/shop.cpp" ListingMatch.obj MarketPrices.obj ShopSettings.obj ListingHistory.obj ItemArt.obj ItemArt.res MerchantScanner.obj ItemCard.obj ShopLayout.obj PriceScreen.obj @imguiObjects "/Fe:$build/verify.exe" /link /MACHINE:X64 @libraries
         if ($LASTEXITCODE) { throw "Test host build failed ($LASTEXITCODE)." }
         & "$build/verify.exe" "$build/MerchantRestock.dll"
         if ($LASTEXITCODE) { throw "Plugin verification failed ($LASTEXITCODE)." }

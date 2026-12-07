@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>17.0</VCProjectVersion>
+    <ProjectGuid>{9AE7171C-B73C-4828-B642-208EBDE757FA}</ProjectGuid>
+    <RootNamespace>MerchantRestock</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <PlatformToolset>v143</PlatformToolset>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Debug'">true</UseDebugLibraries>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Release'">false</UseDebugLibraries>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <FIXER_SDK Condition="'$(FIXER_SDK)'==''">$(ProjectDir)..\..\sdk-template\POEFixer</FIXER_SDK>
+    <IntDir>$(ProjectDir)..\..\.build\vs\$(Configuration)\obj\</IntDir>
+    <OutDir>$(ProjectDir)..\..\x64\$(Configuration)\Plugins\MerchantRestock\</OutDir>
+    <BuildDefines Condition="'$(Configuration)'=='Release'">NDEBUG;</BuildDefines>
+    <SdkHeaders>$(IntDir)fixer-sdk-395</SdkHeaders>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <WarningLevel>Level4</WarningLevel>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <PreprocessorDefinitions>$(BuildDefines)NOMINMAX;_CRT_SECURE_NO_WARNINGS;PLUGIN_EXPORTS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(SdkHeaders);$(SdkHeaders)\imgui;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <Optimization Condition="'$(Configuration)'=='Release'">MaxSpeed</Optimization>
+    </ClCompile>
+    <ResourceCompile>
+      <AdditionalIncludeDirectories>$(ProjectDir)src\Art;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <Link>
+      <AdditionalDependencies>user32.lib;imm32.lib;gdi32.lib;windowsapp.lib;winsqlite3.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="MerchantRestock.cpp" />
+    <ClCompile Include="src\Art\ItemArt.cpp" />
+    <ClCompile Include="src\Core\ListingHistory.cpp" />
+    <ClCompile Include="src\Core\MarketPrices.cpp" />
+    <ClCompile Include="src\Core\ShopSettings.cpp" />
+    <ClCompile Include="src\Game\MerchantScanner.cpp" />
+    <ClCompile Include="src\Game\PriceScreen.cpp" />
+    <ClCompile Include="src\Game\ShopInput.cpp" />
+    <ClCompile Include="src\Shop\ListingMatch.cpp" />
+    <ClCompile Include="src\Shop\PriceDialog.cpp" />
+    <ClCompile Include="src\Shop\RepricingQueue.cpp" />
+    <ClCompile Include="src\Shop\ShopController.cpp" />
+    <ClCompile Include="src\Shop\ShopRows.cpp" />
+    <ClCompile Include="src\UI\ItemCard.cpp" />
+    <ClCompile Include="src\UI\ShopCatalog.cpp" />
+    <ClCompile Include="src\UI\ShopLayout.cpp" />
+    <ClCompile Include="src\UI\ShopWindow.cpp" />
+    <ClCompile Include="$(FIXER_SDK)\imgui\imgui.cpp" />
+    <ClCompile Include="$(FIXER_SDK)\imgui\imgui_draw.cpp" />
+    <ClCompile Include="$(FIXER_SDK)\imgui\imgui_tables.cpp" />
+    <ClCompile Include="$(FIXER_SDK)\imgui\imgui_widgets.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="src\Art\ItemArt.h" />
+    <ClInclude Include="src\Core\JsonFile.h" />
+    <ClInclude Include="src\Core\Listing.h" />
+    <ClInclude Include="src\Core\ListingHistory.h" />
+    <ClInclude Include="src\Core\MarketPrices.h" />
+    <ClInclude Include="src\Core\ShopSettings.h" />
+    <ClInclude Include="src\Core\TradePrice.h" />
+    <ClInclude Include="src\Game\MerchantScanner.h" />
+    <ClInclude Include="src\Game\PriceScreen.h" />
+    <ClInclude Include="src\Game\ShopInput.h" />
+    <ClInclude Include="src\Shop\ListingMatch.h" />
+    <ClInclude Include="src\Shop\ShopController.h" />
+    <ClInclude Include="src\Shop\ShopRows.h" />
+    <ClInclude Include="src\UI\ItemCard.h" />
+    <ClInclude Include="src\UI\Language.h" />
+    <ClInclude Include="src\UI\SelectionCheckbox.h" />
+    <ClInclude Include="src\UI\ShopLayout.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="src\Art\ItemArt.rc" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="src\Art\inventory.rgba" />
+    <None Include="src\Art\inventory.tsv" />
+    <None Include="src\Art\unique-cards.txt" />
+  </ItemGroup>
+  <Target Name="PrepareFixerSdk" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(FIXER_SDK)\imgui\imgui.cpp') Or !Exists('$(FIXER_SDK)\plugin_sdk\PluginUi.h')"
+           Text="Set FIXER_SDK to the POEFixer directory from the Fixer SDK example." />
+    <ItemGroup>
+      <PluginHeader Include="$(FIXER_SDK)\plugin_sdk\*.h" Exclude="$(FIXER_SDK)\plugin_sdk\PluginSDK.h;$(FIXER_SDK)\plugin_sdk\PluginAbi.h" />
+      <PluginHeader Include="$(ProjectDir)..\..\sdk\395\*.h" />
+      <ImGuiHeader Include="$(FIXER_SDK)\imgui\*.h" />
+    </ItemGroup>
+    <MakeDir Directories="$(SdkHeaders)\plugin_sdk;$(SdkHeaders)\imgui" />
+    <Copy SourceFiles="@(PluginHeader)" DestinationFolder="$(SdkHeaders)\plugin_sdk" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(ImGuiHeader)" DestinationFolder="$(SdkHeaders)\imgui" SkipUnchangedFiles="true" />
+  </Target>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

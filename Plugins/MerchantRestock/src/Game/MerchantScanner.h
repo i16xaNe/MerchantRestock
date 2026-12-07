@@ -72,6 +72,8 @@ class Scanner {
     std::optional<Frame> read(const PluginSDK::Context&, const Panel&, bool russian = false,
                               std::optional<int> slot = {});
 };
+bool sameDialog(const std::optional<std::pair<RECT, bool>>& a,
+                       const std::optional<std::pair<RECT, bool>>& b);
 std::optional<std::pair<RECT, bool>> priceDialog(const PluginSDK::Context&);
 std::string priceDialogItemName(const PluginSDK::Context&, RECT panel, bool russian);
 bool priceDialogVisible(const PluginSDK::Context&);

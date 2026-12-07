@@ -14,14 +14,39 @@ The **Price age** column shows how long the current asking price has been observ
 
 In Fixer, open **Plugins → Plugin Manager → Add from GitHub**, paste `https://github.com/i16xaNe/MerchantRestock`, and click **Add**. For a manual install, close Fixer, open [MerchantRestock.zip](https://github.com/i16xaNe/MerchantRestock/releases/latest/download/MerchantRestock.zip), and copy `MerchantRestock.dll` to `Fixer\Plugins\MerchantRestock\`. Create the folder if needed. Open Fixer and enable **Merchant Restock** under **Plugins**.
 
+## Project layout
+
+The Visual Studio solution is `MerchantRestock.sln`. `Plugins/MerchantRestock/MerchantRestock.cpp` contains the Fixer entry points. The adjacent `src` directory contains the following modules.
+
+| Directory | Contents |
+| --- | --- |
+| `Core` | Market prices, currency conversion, settings and listing history |
+| `Game` | Merchant tab snapshots, price window recognition and game input |
+| `Shop` | Active tab state, item matching, repricing queue and price dialog handling |
+| `UI` | Shop overlay, item cards, exclusions and window layout |
+| `Art` | Embedded inventory icons and unique item descriptions |
+
+The repository also includes the test host and its fixtures in `tests/` and the scripts for rebuilding artwork and item descriptions in `tools/`.
+
 ## Build
 
-Open the x64 Developer PowerShell for Visual Studio 2022 with MSVC and the Windows SDK installed. Pass the `POEFixer` folder from the [Fixer SDK example](https://github.com/POEFixer/ExamplePlugin/tree/84ac5ccfb3f9f06c259e38c684bf5d9b834e0204) to the build script. The build uses the two updated merchant SDK headers bundled in `sdk/395`.
+Install the **Desktop development with C++** workload for Visual Studio 2022 and the Windows SDK. Set `FIXER_SDK` to the `POEFixer` folder from the SDK example. The build combines the example with the merchant headers in `sdk/395`. [Fixer SDK example](https://github.com/POEFixer/ExamplePlugin/tree/84ac5ccfb3f9f06c259e38c684bf5d9b834e0204)
+
+From a Developer PowerShell, run
 
 ```powershell
-.\build.ps1 -Sdk 'C:\SDK\ExamplePlugin\POEFixer' -Test
+$env:FIXER_SDK = 'C:\SDK\ExamplePlugin\POEFixer'
+msbuild MerchantRestock.sln /m /p:Configuration=Release /p:Platform=x64
 ```
 
-The script builds the plugin, runs its tests, and writes the DLL to `Plugins\MerchantRestock\MerchantRestock.dll`.
+You can also open the solution in Visual Studio with the same environment and build **Release | x64**. Both write `x64\Release\Plugins\MerchantRestock\MerchantRestock.dll`.
+
+To build and run the test host from the x64 Developer PowerShell, use
+
+```powershell
+.\build.ps1 -Sdk $env:FIXER_SDK -Test
+```
+
+The script writes `Plugins\MerchantRestock\MerchantRestock.dll`.
 
 [Changelog](CHANGELOG.md)

@@ -9,4 +9,8 @@ MerchantRestock.zip
 manager.cfg
 merchant-settings.export
 scanner.log
+/.vs/
+/x64/
+/sdk-template/
+*.vcxproj.user
 

@@ -1,19 +1,27 @@
 #pragma once
-#include "../Shop/ShopRows.h"
+#include "ShopRows.h"
 #include "../Core/MarketPrices.h"
 #include "../Core/ShopSettings.h"
 #include "../Game/PriceScreen.h"
-#include "Language.h"
-#include "ItemCard.h"
-#include "ShopLayout.h"
+#include "../UI/Language.h"
+#include "../UI/ItemCard.h"
+#include "../UI/ShopLayout.h"
 #include "../Art/ItemArt.h"
 #include <chrono>
 #include <deque>
 #include <future>
 struct ImGuiViewport;
 namespace merchant {
-struct UniqueArt;
-class ShopOverlay {
+class ShopController {
+  public:
+    void syncLanguage(const PluginSDK::Context&);
+    void drawLanguage(const PluginSDK::Context&);
+    void loadSettings(const std::filesystem::path& directory);
+    void drawBlacklist(const PluginSDK::Context&);
+    void frame(const PluginSDK::Context&);
+    void stop(const PluginSDK::Context&);
+
+  private:
     using Clock = std::chrono::steady_clock;
     using Moment = Clock::time_point;
     enum class Step {
@@ -148,17 +156,7 @@ class ShopOverlay {
     void drawMarketLine(const std::string& count = {}) const;
     bool drawLots(int floor, const Rect&, const ImGuiViewport*, float sx, float sy);
     bool isOverlayWindow(HWND foreground) const;
-    bool sendAt(POINT, bool right);
-    bool move(POINT);
     Message listingName(const market::Lot&);
     ShopRow* rowFor(const market::Lot&);
-
-  public:
-    void syncLanguage(const PluginSDK::Context&);
-    void drawLanguage(const PluginSDK::Context&);
-    void loadSettings(const std::filesystem::path& directory);
-    void drawBlacklist(const PluginSDK::Context&);
-    void frame(const PluginSDK::Context&);
-    void stop(const PluginSDK::Context&);
 };
 }
