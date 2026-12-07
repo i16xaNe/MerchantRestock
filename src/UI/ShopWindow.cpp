@@ -1,5 +1,6 @@
 #include "ShopOverlay.h"
 #include "ItemCard.h"
+#include "SelectionCheckbox.h"
 #include "../Art/ItemArt.h"
 #include "../Core/TradePrice.h"
 #include <imgui/IconsFontAwesome6.h>
@@ -66,19 +67,25 @@ static ListingView listingView(ShopRow& row, const MarketPrices& prices, int flo
     const double value = advice && advice->target ? prices.valueInChaos(*advice->target) : 0;
     return {&row, std::move(advice), value};
 }
-static bool categoryHeader(std::span<const ListingView> group, bool russian, bool scanning) {
+static bool categoryHeader(std::span<const ListingView> group, bool russian, bool scanning,
+                           int actionColumn) {
     const bool unique = group.front().row->cardRarity == 3;
     const auto eligible =
         std::count_if(group.begin(), group.end(), [](const auto& v) { return v.row->canReprice(); });
     auto selected = std::count_if(group.begin(), group.end(), [](const auto& v) { return v.row->checked; });
-    const auto title =
+    const char* title =
         tr(russian, unique ? "Uniques" : "Other items", unique ? "Уникальные" : "Остальные предметы");
     ImGui::TableNextRow();
     ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, ImGui::GetColorU32(PluginUi::Colors().SurfaceVariant));
     ImGui::PushID(unique ? "uniques" : "otherItems");
     ImGui::TableSetColumnIndex(1);
+    ImGui::AlignTextToFramePadding();
     const auto count = selected ? std::to_string(selected) + "/" + std::to_string(group.size())
                                 : std::to_string(group.size());
+    if (!unique && ImGui::CalcTextSize((std::string(title) + " (" + count + ")").c_str()).x +
+                           ImGui::GetTreeNodeToLabelSpacing() >
+                       ImGui::GetContentRegionAvail().x)
+        title = tr(russian, "Other", "Остальные");
     ImGui::PushStyleColor(ImGuiCol_Text, PluginUi::Colors().Accent);
     const bool open =
         ImGui::TreeNodeEx("##category",
@@ -86,11 +93,12 @@ static bool categoryHeader(std::span<const ListingView> group, bool russian, boo
                               ImGuiTreeNodeFlags_NoAutoOpenOnLog | ImGuiTreeNodeFlags_SpanAvailWidth,
                           "%s (%s)", title, count.c_str());
     ImGui::PopStyleColor();
-    ImGui::TableSetColumnIndex(2);
+    ImGui::TableSetColumnIndex(actionColumn);
     const bool all = eligible > 0 && selected == eligible;
     const char* action = all ? tr(russian, "Clear", "Снять") : tr(russian, "Select all", "Выбрать все");
     if (!all && PluginUi::ButtonWidth(action) > ImGui::GetContentRegionAvail().x)
         action = tr(russian, "All", "Все");
+    PluginUi::AlignRight(PluginUi::ButtonWidth(action));
     ImGui::BeginDisabled(scanning || eligible == 0);
     if (ImGui::Button((std::string(action) + "###selectGroup").c_str())) {
         for (const auto& item : group)
@@ -173,7 +181,37 @@ void ShopOverlay::progress(const ImGuiViewport* vp, float sx, float sy) {
                      ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
                      ImGuiWindowFlags_AlwaysAutoResize);
     ImGui::TextWrapped("%s", label.c_str());
+    if (!scanning && batchSize > 0) {
+        ImGui::PushStyleColor(ImGuiCol_PlotHistogram, PluginUi::Colors().Accent);
+        ImGui::ProgressBar(std::clamp(float(report.size()) / batchSize, 0.f, 1.f),
+                           {-1, std::max(2.f, ImGui::GetFontSize() * .2f)}, "");
+        ImGui::PopStyleColor();
+    }
     ImGui::End();
+}
+void ShopOverlay::drawMarketLine(const std::string& count) const {
+    const auto& selection = marketPrices.selection;
+    std::string context;
+    if (!header.empty())
+        context = tr(russian, "Tab ", "Вкладка ") + header + " · ";
+    context += selection.source.empty() ? tr(russian, "Price source unavailable", "Источник цен недоступен")
+                                        : selection.league + " · " + selection.sourceName();
+    const auto theme = PluginUi::Colors();
+    const auto& style = ImGui::GetStyle();
+    const float pill = ImGui::CalcTextSize(count.c_str()).x + 1.5f * style.FramePadding.x;
+    const bool inlineCount = ImGui::CalcTextSize(context.c_str()).x + style.ItemSpacing.x + pill <=
+                             ImGui::GetContentRegionAvail().x;
+    ImGui::AlignTextToFramePadding();
+    ImGui::PushStyleColor(ImGuiCol_Text, theme.TextSecondary);
+    ImGui::TextWrapped("%s", context.c_str());
+    ImGui::PopStyleColor();
+    if (!count.empty()) {
+        if (inlineCount) {
+            ImGui::SameLine();
+            PluginUi::AlignRight(pill);
+        }
+        PluginUi::StatusPill(count.c_str(), ImGui::GetColorU32(theme.Accent));
+    }
 }
 bool ShopOverlay::drawLots(int floor, const Rect& cells, const ImGuiViewport* vp, float sx, float sy) {
     const auto trade = marketPrices.tradeRates();
@@ -187,8 +225,14 @@ bool ShopOverlay::drawLots(int floor, const Rect& cells, const ImGuiViewport* vp
         return reduced(row, percent, floor, trade, &issue);
     };
     const auto& style = ImGui::GetStyle();
+    const auto theme = PluginUi::Colors();
     bool startAction = false;
 
+    const auto priced =
+        std::count_if(rows.begin(), rows.end(), [](const auto& r) { return r.current.amount > 0; });
+    const auto count =
+        std::to_string(priced) + "/" + std::to_string(rows.size()) + tr(russian, " priced", " с ценой");
+    drawMarketLine(!rows.empty() && (!liveListings || fresh) ? count : "");
     if (!scanning && !liveListings) {
         if (ImGui::Button(tr(russian, "Scan tab", "Сканировать вкладку"))) {
             for (auto& row : rows) {
@@ -207,12 +251,6 @@ bool ShopOverlay::drawLots(int floor, const Rect& cells, const ImGuiViewport* vp
         }
     } else if (scanning && !fresh)
         ImGui::TextUnformatted(tr(russian, "Reading shop grid…", "Читаю сетку лавки…"));
-    const auto priced =
-        std::count_if(rows.begin(), rows.end(), [](const auto& r) { return r.current.amount > 0; });
-    const auto count =
-        std::to_string(priced) + "/" + std::to_string(rows.size()) + tr(russian, " priced", " с ценой");
-    if (ImGui::GetContentRegionAvail().x > ImGui::GetFontSize() * 24 && !scanning && !liveListings)
-        ImGui::SameLine();
     if (liveListings && !fresh) {
         if (const auto visibleItems = scanner.waitingForItems(); visibleItems && *visibleItems > 0)
             ImGui::TextDisabled(tr(russian, "Waiting for listings from Fixer (%zu items in the tab)…",
@@ -224,8 +262,7 @@ bool ShopOverlay::drawLots(int floor, const Rect& cells, const ImGuiViewport* vp
         ImGui::TextDisabled("%s", emptyTabConfirmed ? tr(russian, "This tab is empty.", "Вкладка пуста.")
                                                     : tr(russian, "Fixer has not returned any listings yet.",
                                                          "Fixer пока не вернул лоты."));
-    } else
-        PluginUi::StatusPill(count.c_str(), ImGui::GetColorU32(PluginUi::Colors().Accent));
+    }
     const auto ageLabel = tr(russian, "Time at this price", "Время без смены цены");
     PluginUi::LabelColumn ageColumn({ageLabel});
     const auto ageFormat = std::string("%d ") + ageUnit(minimumAge, ageInDays, russian);
@@ -257,19 +294,21 @@ bool ShopOverlay::drawLots(int floor, const Rect& cells, const ImGuiViewport* vp
             ImGui::TextWrapped(tr(russian, "Reading price: %s", "Читаю цену: %s"),
                                listingName(current->item).get(russian).c_str());
     }
+    bool statusInReport = false;
     if (!report.empty() && !scanning) {
-        ImGui::Text(tr(russian, "Confirmed %d of %d", "Подтверждено %d из %d"), confirmed, batchSize);
-        if (ImGui::CollapsingHeader(tr(russian, "Repricing details", "Подробности переоценки"),
-                                    ImGuiTreeNodeFlags_DefaultOpen)) {
+        const auto reportTitle = tr(russian, "Confirmed ", "Подтверждено ") + std::to_string(confirmed) +
+                                 tr(russian, " of ", " из ") + std::to_string(batchSize) + "###priceReport";
+        if (ImGui::CollapsingHeader(reportTitle.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
             ImGui::BeginChild(
                 tr(russian, "Report", "Отчёт"),
                 {0, std::min(report.size(), size_t(4)) * ImGui::GetTextLineHeightWithSpacing() + 8});
             for (const auto& line : report)
                 ImGui::TextWrapped("%s", line.get(russian).c_str());
             ImGui::EndChild();
+            statusInReport = status.get(russian) == report.back().get(russian);
         }
     }
-    if (!status.empty())
+    if (!status.empty() && !statusInReport)
         ImGui::TextWrapped("%s", status.get(russian).c_str());
     const auto now = historyNow();
     const HistoryTime hours = HistoryTime(minimumAge) * (ageInDays ? 24 : 1);
@@ -291,17 +330,26 @@ bool ShopOverlay::drawLots(int floor, const Rect& cells, const ImGuiViewport* vp
     if (hours > 0 && fresh && !rows.empty() && visible.empty())
         ImGui::TextDisabled("%s", tr(russian, "No listings match this filter.", "Подходящих лотов нет."));
     const float rowHeight = ImGui::GetFrameHeightWithSpacing();
+    const float font = ImGui::GetFontSize();
+    const bool compact = ImGui::GetContentRegionAvail().x < 37.f * font;
     const bool uniqueActions = std::any_of(visible.begin(), visible.end(), [](const auto& v) {
         return v.row->checked && v.row->cardRarity == 3;
     });
     const float remaining = ImGui::GetContentRegionAvail().y;
     const auto discountLabel = tr(russian, "Discount selected", "Снизить цену выбранных");
     const auto suggestionLabel = tr(russian, "Apply suggestions", "По рекомендации");
+    const auto sliderLabel = tr(russian, "Discount", "Скидка");
     const float cardWidth = ImGui::GetContentRegionAvail().x - 2 * style.WindowPadding.x;
-    const bool stackActions =
-        PluginUi::ButtonWidth(discountLabel) + style.ItemSpacing.x + PluginUi::ButtonWidth(suggestionLabel) >
-        cardWidth;
-    const float controls = (3 + (uniqueActions && stackActions ? 1 : 0)) * rowHeight +
+    const float actionsWidth =
+        PluginUi::ButtonWidth(discountLabel) +
+        (uniqueActions ? style.ItemSpacing.x + PluginUi::ButtonWidth(suggestionLabel) : 0);
+    const bool stackActions = uniqueActions && actionsWidth > cardWidth;
+    const bool inlineActions =
+        cardWidth >= actionsWidth + ImGui::CalcTextSize(sliderLabel).x + 3 * style.ItemSpacing.x + 8 * font;
+    const float controls = (inlineActions  ? 2
+                            : stackActions ? 4
+                                           : 3) *
+                               rowHeight +
                            2 * style.WindowPadding.y + 2 * style.SeparatorTextPadding.y + style.ItemSpacing.y;
     const float tableHeight = std::max(2 * rowHeight, remaining - controls);
     auto showCard = [&](const ShopRow& row) {
@@ -319,18 +367,27 @@ bool ShopOverlay::drawLots(int floor, const Rect& cells, const ImGuiViewport* vp
         historyOffset = std::clamp(historyOffset, 0, std::max(0, int(events.size()) - historyPageSize));
         drawItemCard(row, icons, russian, events, historyOffset, now);
     };
-    if (ImGui::BeginTable("LiveLots", 5,
+    const ImVec2 cellPadding{std::max(style.CellPadding.x, font * .32f),
+                             std::max(style.CellPadding.y, font * .19f)};
+    ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, cellPadding);
+    if (ImGui::BeginTable("LiveLots", compact ? 3 : 5,
                           ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersOuterH,
                           {0, tableHeight})) {
         ImGui::TableSetupColumn("##choice", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
-        ImGui::TableSetupColumn(tr(russian, "Item", "Предмет"), ImGuiTableColumnFlags_WidthStretch, 1.3f);
-        ImGui::TableSetupColumn(tr(russian, "Listing price", "Цена лота"));
-        ImGui::TableSetupColumn(tr(russian, "New price", "Новая цена"));
+        ImGui::TableSetupColumn(tr(russian, "Item", "Предмет"), ImGuiTableColumnFlags_WidthStretch,
+                                compact ? 1.2f : 1.5f);
+        ImGui::TableSetupColumn(compact ? tr(russian, "Price", "Цена")
+                                        : tr(russian, "Listing price", "Цена лота"),
+                                ImGuiTableColumnFlags_WidthStretch, 1.f);
         const auto* ageHeading = tr(russian, "Price age", "Срок цены");
-        ImGui::TableSetupColumn(ageHeading, ImGuiTableColumnFlags_WidthFixed,
-                                std::max(ImGui::CalcTextSize(ageHeading).x,
-                                         ImGui::CalcTextSize(tr(russian, "999 days", "999 дней")).x) +
-                                    style.CellPadding.x);
+        if (!compact) {
+            ImGui::TableSetupColumn(tr(russian, "New price", "Новая цена"),
+                                    ImGuiTableColumnFlags_WidthStretch, 1.f);
+            ImGui::TableSetupColumn(ageHeading, ImGuiTableColumnFlags_WidthFixed,
+                                    std::max(ImGui::CalcTextSize(ageHeading).x,
+                                             ImGui::CalcTextSize(tr(russian, "999 days", "999 дней")).x) +
+                                        style.CellPadding.x);
+        }
         ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableHeadersRow();
         const auto firstOther = std::partition_point(visible.begin(), visible.end(),
@@ -338,34 +395,54 @@ bool ShopOverlay::drawLots(int floor, const Rect& cells, const ImGuiViewport* vp
         const std::span<const ListingView> sorted(visible);
         const auto uniques = static_cast<size_t>(firstOther - visible.begin());
         for (auto group : {sorted.first(uniques), sorted.subspan(uniques)}) {
-            if (group.empty() || !categoryHeader(group, russian, scanning))
+            if (group.empty() || !categoryHeader(group, russian, scanning, compact ? 2 : 3))
                 continue;
             for (const auto& item : group) {
                 auto& row = *item.row;
                 ImGui::PushID(row.lot.y * 12 + row.lot.x);
                 ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
-                if (row.isLocked())
+                if (row.isLocked() && row.lock != ListingLock::unknown) {
                     ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1,
-                                           ImGui::GetColorU32(ImVec4(.85f, .20f, .22f, .16f)));
-                ImGui::BeginDisabled(scanning || !row.canReprice());
-                ImGui::Checkbox("##lot", &row.checked);
-                ImGui::EndDisabled();
+                                           ImGui::GetColorU32({.85f, .20f, .22f, .16f}));
+                    ImGui::AlignTextToFramePadding();
+                    const float offset =
+                        (ImGui::GetFrameHeight() - ImGui::CalcTextSize(ICON_FA_LOCK).x) * .5f;
+                    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, offset));
+                    ImGui::TextColored(theme.Warning, "%s", ICON_FA_LOCK);
+                    PluginUi::Tip(lockLabel(row.lock, russian));
+                } else {
+                    ImGui::BeginDisabled(scanning || !row.canReprice());
+                    selectionCheckbox("##lot", row.checked);
+                    ImGui::EndDisabled();
+                }
+                if (row.checked && !row.isLocked())
+                    highlightSelectedRow();
                 ImGui::TableSetColumnIndex(1);
                 ImGui::BeginGroup();
+                const float artSide = compact ? font * 1.25f : ImGui::GetFrameHeight();
                 if (!row.icon.empty()) {
                     icons.draw(row.icon, row.artTile >= 0 ? std::to_string(row.artTile) : row.iconPath,
-                               ImGui::GetFrameHeight());
-                    ImGui::SameLine();
-                }
+                               artSide);
+                } else
+                    ImGui::Dummy({artSide, artSide});
+                ImGui::SameLine(0, cellPadding.x);
+                ImGui::BeginGroup();
                 ImGui::TextWrapped("%s", rowLabel(row, russian).c_str());
+                const auto age = elapsedLabel(row.current.amount > 0 ? row.age.priceSince : 0, now, russian);
+                if (compact && row.age.priceSince && row.current.amount > 0) {
+                    ImGui::PushStyleColor(ImGuiCol_Text, theme.TextSecondary);
+                    ImGui::TextWrapped("%s · %s", ageHeading, age.c_str());
+                    ImGui::PopStyleColor();
+                }
+                ImGui::EndGroup();
                 ImGui::EndGroup();
                 showCard(row);
                 ImGui::TableSetColumnIndex(2);
                 if (row.current.amount)
                     ImGui::TextWrapped("%s", priceMessage(row.current).get(russian).c_str());
                 if (row.isLocked()) {
-                    ImGui::PushStyleColor(ImGuiCol_Text, PluginUi::Colors().Warning);
+                    ImGui::PushStyleColor(ImGuiCol_Text, theme.Warning);
                     ImGui::TextWrapped("%s", lockLabel(row.lock, russian));
                     ImGui::PopStyleColor();
                 } else if (!row.readIssue.empty())
@@ -373,8 +450,10 @@ bool ShopOverlay::drawLots(int floor, const Rect& cells, const ImGuiViewport* vp
                 else if (!row.current.amount)
                     ImGui::TextUnformatted(row.attempted ? tr(russian, "Unread", "Не считана") : "…");
                 const auto& advice = item.advice;
+                const bool showSuggestion =
+                    advice && advice->target && (advice->canLower || row.current.amount == 0);
                 if (advice) {
-                    ImGui::PushStyleColor(ImGuiCol_Text, PluginUi::Colors().Warning);
+                    ImGui::PushStyleColor(ImGuiCol_Text, theme.TextSecondary);
                     ImGui::TextWrapped("%s: %s", marketPrices.selection.sourceName(),
                                        quoteLabel(marketPrices.displayPrice(advice->chaos), russian).c_str());
                     ImGui::PopStyleColor();
@@ -386,16 +465,18 @@ bool ShopOverlay::drawLots(int floor, const Rect& cells, const ImGuiViewport* vp
                 }
                 Message discountIssue;
                 auto target = row.checked ? discount(row, discountIssue) : std::nullopt;
-                ImGui::TableSetColumnIndex(3);
-                if (row.checked && target)
-                    ImGui::TextWrapped("%s", priceMessage(*target).get(russian).c_str());
-                else if (row.checked && !discountIssue.empty())
+                if (!compact)
+                    ImGui::TableSetColumnIndex(3);
+                if (row.checked && target) {
+                    ImGui::PushStyleColor(ImGuiCol_Text, theme.Success);
+                    ImGui::TextWrapped("%s%s", compact ? tr(russian, "New · ", "Новая · ") : "",
+                                       priceMessage(*target).get(russian).c_str());
+                    ImGui::PopStyleColor();
+                } else if (row.checked && !discountIssue.empty())
                     ImGui::TextWrapped("%s", discountIssue.get(russian).c_str());
-                else
-                    ImGui::TextUnformatted("—");
                 if (advice && advice->missingRate)
                     ImGui::TextWrapped("%s", missingExchangeRate().get(russian).c_str());
-                else if (advice && advice->target && (advice->canLower || row.current.amount == 0)) {
+                else if (showSuggestion) {
                     ImGui::TextWrapped(tr(russian, "Suggested: %s", "Рекомендация: %s"),
                                        priceMessage(*advice->target).get(russian).c_str());
                     ImGui::BeginDisabled(scanning || !fresh || row.isLocked() || !advice->canLower ||
@@ -410,27 +491,31 @@ bool ShopOverlay::drawLots(int floor, const Rect& cells, const ImGuiViewport* vp
                     }
                     ImGui::EndDisabled();
                 }
-                ImGui::TableSetColumnIndex(4);
-                ImGui::TextUnformatted(
-                    elapsedLabel(row.current.amount > 0 ? row.age.priceSince : 0, now, russian).c_str());
-                showCard(row);
+                if (!compact) {
+                    ImGui::TableSetColumnIndex(4);
+                    ImGui::TextColored(theme.TextSecondary, "%s", age.c_str());
+                    showCard(row);
+                }
                 ImGui::PopID();
             }
         }
         ImGui::EndTable();
     }
+    ImGui::PopStyleVar();
     const auto selected = std::count_if(rows.begin(), rows.end(), [](const auto& r) { return r.checked; });
     const auto actionHeading =
         tr(russian, "Repricing · selected ", "Переоценка · выбрано ") + std::to_string(selected);
     PluginUi::BeginCard("repricing");
     PluginUi::Heading(ICON_FA_SLIDERS, actionHeading.c_str());
     ImGui::BeginDisabled(scanning);
-    const auto sliderLabel = tr(russian, "Discount", "Скидка");
     PluginUi::LabelColumn discountColumn({sliderLabel});
-    PluginUi::SliderIntRow(discountColumn, sliderLabel, "##discount", &percent, 0, 100, "%d%%",
-                           tr(russian,
-                              "0% keeps the price. 100% lowers it to one unit of the listing currency.",
-                              "0% сохраняет цену. При 100% цена снижается до одной единицы валюты лота."));
+    discountColumn.RowNoWidth(sliderLabel);
+    const float sliderSpace =
+        ImGui::GetContentRegionAvail().x - (inlineActions ? actionsWidth + style.ItemSpacing.x : 0);
+    ImGui::SetNextItemWidth(std::max(1.f, sliderSpace));
+    ImGui::SliderInt("##discount", &percent, 0, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp);
+    PluginUi::Tip(tr(russian, "0% keeps the price. 100% lowers it to one unit of the listing currency.",
+                     "0% сохраняет цену. При 100% цена снижается до одной единицы валюты лота."));
     auto drawAction = [&](const char* label, bool useSuggested) {
         auto selected = [&](const ShopRow& r) {
             return r.checked && r.canReprice() && (!useSuggested || r.cardRarity == 3);
@@ -483,6 +568,8 @@ bool ShopOverlay::drawLots(int floor, const Rect& cells, const ImGuiViewport* vp
         }
         ImGui::EndDisabled();
     };
+    if (inlineActions)
+        ImGui::SameLine();
     drawAction(discountLabel, false);
     if (uniqueActions) {
         if (!stackActions)
@@ -541,14 +628,8 @@ void ShopOverlay::draw(const PluginSDK::Context& c, int floor) {
                      ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse |
                          ImGuiWindowFlags_NoFocusOnAppearing)) {
         if (ImGui::BeginTabBar("##merchantViews", ImGuiTabBarFlags_FittingPolicyScroll)) {
-            const auto& selection = marketPrices.selection;
-            const std::string source =
-                selection.source.empty() ? tr(russian, "Price source unavailable", "Источник цен недоступен")
-                                         : selection.league + " · " + selection.sourceName();
-            const auto lotsTab = (header.empty() ? std::string(tr(russian, "Listings", "Лоты"))
-                                                 : (tr(russian, "Tab ", "Вкладка ") + header)) +
-                                 " · " + source + "###shopLots";
-            if (ImGui::BeginTabItem(lotsTab.c_str(), nullptr, ImGuiTabItemFlags_NoPushId)) {
+            if (ImGui::BeginTabItem(tr(russian, "Listings###shopLots", "Лоты###shopLots"), nullptr,
+                                    ImGuiTabItemFlags_NoPushId)) {
                 startAction = drawLots(floor, cells, vp, sx, sy);
                 ImGui::EndTabItem();
             }
@@ -614,7 +695,7 @@ void ShopOverlay::frame(const PluginSDK::Context& c) {
             auto saved = std::move(focusSnapshot);
             if (inventorySource && !rows.empty())
                 saved = FocusSnapshot{*inventorySource, header, std::move(rows)};
-            reset();
+            reset(Message("Game focus was lost.", "Игра потеряла фокус."));
             focusSnapshot = std::move(saved);
         }
         release();
@@ -623,7 +704,7 @@ void ShopOverlay::frame(const PluginSDK::Context& c) {
     }
     if (!hwnd || !c.Game.IsInGame()) {
         if (panel || pending || current || focusSnapshot)
-            reset();
+            reset(Message("Game window unavailable.", "Окно игры недоступно."));
         release();
         return;
     }
@@ -724,7 +805,7 @@ void ShopOverlay::frame(const PluginSDK::Context& c) {
                 }
             }
             if (panel)
-                reset();
+                reset(Message("The merchant shop closed.", "Лавка закрылась."));
             release();
             return;
         }
@@ -735,7 +816,7 @@ void ShopOverlay::frame(const PluginSDK::Context& c) {
         panelMissingSince = {};
         if (panel &&
             (std::abs(panel->rect.x - found->rect.x) > 2 || std::abs(panel->rect.w - found->rect.w) > 2))
-            reset();
+            reset(Message("The merchant panel moved.", "Панель лавки сместилась."));
 
         const bool justOpened = !panel;
         panel = std::move(found);

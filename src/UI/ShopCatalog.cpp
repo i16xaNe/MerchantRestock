@@ -1,4 +1,5 @@
 #include "ShopOverlay.h"
+#include "SelectionCheckbox.h"
 #include <fstream>
 #include <winrt/base.h>
 #include <imgui/IconsFontAwesome6.h>
@@ -167,6 +168,7 @@ void ShopOverlay::drawBlacklist(const PluginSDK::Context& c) {
     updatePrices();
     if (blacklistDirty)
         rebuildBlacklist();
+    drawMarketLine();
     const auto theme = PluginUi::Colors();
     const auto& style = ImGui::GetStyle();
     const float available = ImGui::GetContentRegionAvail().x, font = ImGui::GetFontSize();
@@ -202,6 +204,7 @@ void ShopOverlay::drawBlacklist(const PluginSDK::Context& c) {
         }
         ImGui::EndCombo();
     }
+    selectionCheckbox(tr(russian, "Excluded only", "Только исключённые"), onlyExcluded);
     const auto query = searchKey(uniqueSearch);
     std::vector<BlacklistRow*> matches;
     for (auto& row : blacklistRows) {
@@ -211,20 +214,16 @@ void ShopOverlay::drawBlacklist(const PluginSDK::Context& c) {
             row.searchKey.find(query) != query.npos)
             matches.push_back(&row);
     }
-    ImGui::Checkbox(tr(russian, "Excluded only", "Только исключённые"), &onlyExcluded);
-    if (wide)
+    const std::string counts = tr(russian, "Matches ", "Найдено ") + std::to_string(matches.size()) +
+                               tr(russian, "   ·   Excluded ", "   ·   Исключено ") +
+                               std::to_string(excludedUniques.size());
+    const float countsWidth = ImGui::CalcTextSize(counts.c_str()).x;
+    if (ImGui::GetItemRectSize().x + style.ItemSpacing.x + countsWidth <= available) {
         ImGui::SameLine();
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(theme.TextSecondary,
-                       tr(russian, "Matches %zu   ·   Excluded %zu", "Найдено %zu   ·   Исключено %zu"),
-                       matches.size(), excludedUniques.size());
-    if (!marketPrices.selection.source.empty()) {
-        const auto label = marketPrices.selection.league + " · " + marketPrices.selection.sourceName();
-        if (wide && available > ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x +
-                                    ImGui::CalcTextSize(label.c_str()).x + font * 3)
-            ImGui::SameLine();
-        PluginUi::StatusPill(label.c_str(), ImGui::GetColorU32(theme.Accent));
+        PluginUi::AlignRight(countsWidth);
     }
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(theme.TextSecondary, "%s", counts.c_str());
     const float line =
         ImGui::GetTextLineHeight() + ImGui::GetTextLineHeightWithSpacing() + 2 * style.CellPadding.y;
     const float height =
@@ -253,7 +252,7 @@ void ShopOverlay::drawBlacklist(const PluginSDK::Context& c) {
                 ImGui::PushID(row.name.c_str());
                 bool checked = excludedUniques.contains(row.name);
                 ImGui::BeginDisabled(!jobs.empty() || (current && task != Task::inspect));
-                if (ImGui::Checkbox("##exclude", &checked)) {
+                if (selectionCheckbox("##exclude", checked)) {
                     auto changed = excludedUniques;
                     if (checked)
                         changed.insert(row.name);
@@ -265,6 +264,8 @@ void ShopOverlay::drawBlacklist(const PluginSDK::Context& c) {
                     }
                 }
                 ImGui::EndDisabled();
+                if (excludedUniques.contains(row.name))
+                    highlightSelectedRow();
                 ImGui::PopID();
                 if (ImGui::TableSetColumnIndex(1)) {
                     if (!row.iconLoaded) {

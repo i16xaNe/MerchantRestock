@@ -11,10 +11,13 @@ struct Image {
 struct Line {
     std::string text;
     POINT center{};
+    Image sample;
 };
 struct Reading {
     std::string item, amount, currency, button, error;
     std::vector<Line> options;
+    POINT buttonCenter{};
+    Image buttonSample;
 };
 struct DialogBands {
     RECT heading, footer;
@@ -27,6 +30,7 @@ inline DialogBands dialogBands(RECT panel) {
 }
 Image capture(HWND game, RECT dialog);
 Image captureExact(HWND game, RECT region);
+bool sameLabel(const Image& expected, const Image& current);
 
 Reading read(const Image& image, RECT dialog, bool russian, bool menu, bool readAmount = true);
 bool equalText(const std::string& left, const std::string& right);

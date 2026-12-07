@@ -68,11 +68,12 @@ class Scanner {
     std::optional<size_t> waitingForItems() const {
         return waitingForCount;
     }
-    void request(const PluginSDK::Context&);
+    void request(const PluginSDK::Context&, std::optional<int> listingTab = {});
     std::optional<Frame> read(const PluginSDK::Context&, const Panel&, bool russian = false,
                               std::optional<int> slot = {});
 };
 std::optional<std::pair<RECT, bool>> priceDialog(const PluginSDK::Context&);
+std::string priceDialogItemName(const PluginSDK::Context&, RECT panel, bool russian);
 bool priceDialogVisible(const PluginSDK::Context&);
 bool salesHistoryVisible(const PluginSDK::Context&, const Panel&);
 std::string canonicalCurrency(std::string, bool* known = nullptr);

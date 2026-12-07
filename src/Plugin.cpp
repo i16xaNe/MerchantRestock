@@ -31,7 +31,7 @@ void Manager::DrawUI() {
 }
 }
 POEFIXER_PLUGIN_INFO(
-    "MerchantRestock", "Merchant Restock", "1.0.4", "i16xaNe",
+    "MerchantRestock", "Merchant Restock", "1.0.5", "i16xaNe",
     "View asking prices and locks in your Ange shop and lower selected prices by a percentage or "
     "with unique price suggestions from Fixer's selected source.")
 extern "C" PLUGIN_API PluginSDK::Plugin* CreatePlugin() {

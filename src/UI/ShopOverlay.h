@@ -104,6 +104,8 @@ class ShopOverlay {
     std::deque<Job> jobs;
     std::optional<Job> current;
     std::future<price_screen::Reading> reading;
+    price_screen::Image buttonSample;
+    POINT listButton{};
     std::optional<std::pair<RECT, bool>> dialog;
     Step step{Step::idle};
     Task task{Task::inspect};
@@ -130,7 +132,7 @@ class ShopOverlay {
     std::optional<int> inventorySource;
     void abort(const Message& reason);
     void skip(ShopRow* row, const Message& reason);
-    void reset();
+    void reset(const Message& reason = {});
     void request(const PluginSDK::Context&);
     void advanceQueue(const PluginSDK::Context&, const Panel&, POINT);
     void readCopiedListing(const PluginSDK::Context&, ShopRow&, Moment);
@@ -143,6 +145,7 @@ class ShopOverlay {
     void sample(const PluginSDK::Context&, Step resultStep);
     std::string activeLabel(const PluginSDK::Context&) const;
     void draw(const PluginSDK::Context&, int floor);
+    void drawMarketLine(const std::string& count = {}) const;
     bool drawLots(int floor, const Rect&, const ImGuiViewport*, float sx, float sy);
     bool isOverlayWindow(HWND foreground) const;
     bool sendAt(POINT, bool right);

@@ -1,4 +1,5 @@
 #include "MerchantScanner.h"
+#include "PriceScreen.h"
 #include <charconv>
 #include <array>
 #include <iomanip>
@@ -117,7 +118,7 @@ static bool fits(const PluginSDK::Inventory& inv, const Panel& p, bool nativeTab
            g.GridScreenX + w <= p.rect.x + p.rect.w + 3 && g.GridScreenY >= p.headerEnd &&
            g.GridScreenY <= p.headerEnd + p.rect.w * .23f && g.GridScreenY + w <= p.rect.y + p.rect.h + 3;
 }
-void Scanner::request(const PluginSDK::Context& c) {
+void Scanner::request(const PluginSDK::Context& c, std::optional<int> listingTab) {
     before.clear();
     emptySource = 0;
     waitingForCount.reset();
@@ -128,8 +129,10 @@ void Scanner::request(const PluginSDK::Context& c) {
     const auto name = c.Inventory.GetName(PSDK_INVENTORY_ID_MERCHANT_TAB_FIRST);
     merchantTabs = c.Inventory.HasItemListing() || (name && std::string_view{name} == "MerchantTab");
     if (merchantTabs) {
-        for (int k = 0; k < PSDK_INVENTORY_ID_MERCHANT_TAB_COUNT; ++k) {
-            const int id = PSDK_INVENTORY_ID_MERCHANT_TAB_FIRST + k;
+        const bool single = listingTab && PluginSDK::IsMerchantTabInventoryId(*listingTab);
+        const int first = single ? *listingTab : PSDK_INVENTORY_ID_MERCHANT_TAB_FIRST;
+        const int count = single ? 1 : PSDK_INVENTORY_ID_MERCHANT_TAB_COUNT;
+        for (int id = first; id < first + count; ++id) {
             const auto observed = std::chrono::steady_clock::now();
             before.emplace(id, Publication{c.Inventory.ReadSnapshot(id).ScanStamp, observed});
         }
@@ -549,7 +552,7 @@ bool priceDialogVisible(const PluginSDK::Context& c) {
             return true;
     return false;
 }
-std::optional<std::pair<RECT, bool>> priceDialog(const PluginSDK::Context& c) {
+static std::optional<std::pair<RECT, bool>> locatePriceDialog(const PluginSDK::Context& c, Node& root) {
     for (bool ru : {false, true})
         for (auto title : find(c.Ui, priceTitle(ru))) {
             auto h = bounds(c.Ui, title);
@@ -559,12 +562,58 @@ std::optional<std::pair<RECT, bool>> priceDialog(const PluginSDK::Context& c) {
                     std::abs(h.x + h.w / 2 - b.x - b.w / 2) > .06 * b.w ||
                     std::abs(h.y + h.h / 2 - b.y - .06 * b.w) > .024 * b.w)
                     continue;
+                root = n;
                 return std::pair{RECT{LONG(std::lround(b.x)), LONG(std::lround(b.y)),
                                       LONG(std::lround(b.x + b.w)), LONG(std::lround(b.y + b.h))},
                                  ru};
             }
         }
     return {};
+}
+std::optional<std::pair<RECT, bool>> priceDialog(const PluginSDK::Context& c) {
+    Node root{};
+    return locatePriceDialog(c, root);
+}
+std::string priceDialogItemName(const PluginSDK::Context& c, RECT panel, bool russian) {
+    Node root{};
+    const auto dialog = locatePriceDialog(c, root);
+    if (!dialog || dialog->second != russian || !EqualRect(&dialog->first, &panel))
+        return {};
+    const auto band = price_screen::dialogBands(panel).heading;
+    const float h = float(band.bottom - band.top), w = float(band.right - band.left);
+    std::vector<std::pair<float, std::string>> lines;
+    std::vector<Node> nodes{root};
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        const auto node = nodes[i];
+        if (!c.Ui.IsVisible(node))
+            continue;
+        const auto rect = bounds(c.Ui, node);
+        const auto cy = rect.y + rect.h * .5f;
+        if (rect.h > 0 && rect.h < .16f * h && cy >= band.top + .37f * h && cy <= band.top + .515f * h &&
+            std::abs(rect.x + rect.w * .5f - (band.left + .5f * w)) < .12f * w) {
+            auto text = c.Ui.GetText(node);
+            if (text.empty())
+                text = c.Ui.GetStringId(node);
+            if (!text.empty()) {
+                if (lines.size() >= 2)
+                    return {};
+                lines.emplace_back(cy, std::move(text));
+                continue;
+            }
+        }
+        auto children = c.Ui.GetChildren(node);
+        if (children.size() > 256 - nodes.size())
+            return {};
+        nodes.insert(nodes.end(), children.begin(), children.end());
+    }
+    if (lines.empty())
+        return {};
+    if (lines.size() == 1)
+        return lines[0].second;
+    std::sort(lines.begin(), lines.end());
+    if (lines[1].first - lines[0].first < .012f * h)
+        return {};
+    return lines[0].second + " " + lines[1].second;
 }
 static bool hasCurrencyTiers(std::string_view base) {
     return base == "Chaos Orb" || base == "Exalted Orb" || base == "Regal Orb" ||

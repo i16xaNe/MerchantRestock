@@ -62,6 +62,47 @@ bool equalText(const std::string& a, const std::string& b) {
     return CompareStringOrdinal(left.c_str(), left.size(), right.c_str(), right.size(), TRUE) == CSTR_EQUAL;
 }
 
+bool sameLabel(const Image& expected, const Image& current) {
+    if (expected.w <= 0 || expected.h <= 0 || expected.x != current.x || expected.y != current.y ||
+        expected.w != current.w || expected.h != current.h ||
+        expected.bgra.size() != size_t(expected.w) * expected.h * 4 ||
+        expected.bgra.size() != current.bgra.size())
+        return false;
+    size_t ink = 0, matchedInk = 0, background = 0, matchedBackground = 0;
+    for (size_t i = 0; i < expected.bgra.size(); i += 4) {
+        const auto* a = &expected.bgra[i];
+        const auto* b = &current.bgra[i];
+        const auto brightness = std::max({a[0], a[1], a[2]});
+        const bool similar =
+            std::max({std::abs(a[0] - b[0]), std::abs(a[1] - b[1]), std::abs(a[2] - b[2])}) <= 32;
+        if (brightness >= 150) {
+            ++ink;
+            matchedInk += similar;
+        } else if (brightness <= 110) {
+            ++background;
+            matchedBackground += similar;
+        }
+    }
+    return ink >= 8 && matchedInk * 10 >= ink * 9 && background >= 8 &&
+           matchedBackground * 4 >= background * 3;
+}
+
+static Image labelSample(const Image& image, POINT center, RECT footer) {
+    const LONG radiusX = std::max(4L, (footer.right - footer.left) / 22);
+    const LONG radiusY = std::max(3L, (footer.bottom - footer.top) / 50);
+    RECT patch{center.x - radiusX, center.y - radiusY, center.x + radiusX, center.y + radiusY};
+    RECT bounds{image.x, image.y, image.x + image.w, image.y + image.h};
+    if (!IntersectRect(&patch, &patch, &bounds) || !PtInRect(&patch, center))
+        return {};
+    Image out{patch.left, patch.top, patch.right - patch.left, patch.bottom - patch.top};
+    out.bgra.resize(size_t(out.w) * out.h * 4);
+    for (int y = 0; y < out.h; ++y)
+        memcpy(out.bgra.data() + size_t(y) * out.w * 4,
+               image.bgra.data() + (size_t(out.y - image.y + y) * image.w + out.x - image.x) * 4,
+               size_t(out.w) * 4);
+    return out;
+}
+
 static std::vector<Line> lines(const OcrEngine& engine, const Image& img, RECT d, double l, double t,
                                double r, double b, bool digits = false) {
     const int dw = d.right - d.left, dh = d.bottom - d.top;
@@ -181,9 +222,21 @@ Reading read(const Image& image, RECT dialog, bool russian, bool menu, bool read
         if (readAmount)
             out.amount = field(bands.footer, .086, .796, .167, .862, true);
         out.currency = field(bands.footer, .242, .783, .596, .872);
-        out.button = field(bands.footer, .699, .795, .905, .866);
-        if (menu)
+        const auto button = lines(engine, image, bands.footer, .699, .795, .905, .866);
+        for (const auto& line : button) {
+            if (!out.button.empty())
+                out.button += ' ';
+            out.button += line.text;
+        }
+        if (!button.empty()) {
+            out.buttonCenter = button.front().center;
+            out.buttonSample = labelSample(image, out.buttonCenter, bands.footer);
+        }
+        if (menu) {
             out.options = lines(engine, image, bands.footer, .242, .881, .642, 1.94);
+            for (auto& option : out.options)
+                option.sample = labelSample(image, option.center, bands.footer);
+        }
     } catch (const winrt::hresult_error& e) {
         out.error = winrt::to_string(e.message());
     } catch (const std::exception& e) {

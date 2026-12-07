@@ -17,6 +17,19 @@ int focusAttempts = 0, formattedItems = 0;
 bool descriptionsReady = false, crossbow = false, missNextOpen = false, readGroupedPrice = false;
 bool overlapItems = false, emptyAmountOcr = false;
 bool nativeAmulet = false;
+struct RareGear {
+    const char* name;
+    const char* base;
+    const char* title;
+    const char* path;
+};
+constexpr RareGear reportedGear[]{{"Havoc Mitts", "Runeforged Gleaming Cuffs",
+                                   "Havoc Mitts Runetorged Gleaming Cuffs",
+                                   "Metadata/Items/Armours/Gloves/RuneforgedCuffs"},
+                                  {"Loath Span", "Daggerfoot Shoes", "Loath Span Daggertoot Shoes",
+                                   "Metadata/Items/Armours/Boots/DaggerfootShoes"}};
+const RareGear* rareGear{};
+std::vector<std::string> sdkDialogLines;
 int unrelatedListingReads = 0, idleAmuletReads = 0;
 bool staleAmuletAmount = false;
 std::string amuletDialogTitle, beltCurrency = "Orb of Alchemy";
@@ -37,6 +50,8 @@ bool shop = true, popup = false, wrong = false, secondSlot = false;
 int listed = 323232, field = 0, opens = 0, edits = 0, copies = 0, fieldCopies = 0;
 int listClicks = 0, closePolls = 0, tabletPrice = 300;
 bool ignoreListing = false, allowTablet = false, menu = false, lockedFirst = false;
+bool hideListButton{};
+constexpr POINT listButton{751, 678};
 std::string tabletCurrency = "Chaos Orb", fieldCurrency;
 DWORD sequence = 8;
 bool staleCopy = false, omitPrice = false, wrongFirstCopy = false, unidentifiedFirst = false;
@@ -78,7 +93,7 @@ int keys(UINT count, INPUT* events, int) {
             return count;
         }
         if (pointer.x > 350) {
-            if (pointer.x < 715 || pointer.x > 855 || pointer.y < 665 || pointer.y > 700 ||
+            if (pointer.x != listButton.x || pointer.y != listButton.y || hideListButton ||
                 (secondSlot && !allowTablet))
                 throw std::runtime_error("unexpected listing button position or item");
             if (closePolls)
@@ -117,7 +132,15 @@ int keys(UINT count, INPUT* events, int) {
 }
 using price_screen::dialogBands;
 using price_screen::Image;
+using price_screen::Line;
 using price_screen::Reading;
+using price_screen::sameLabel;
+static Image textPatch(POINT center) {
+    Image image{center.x - 12, center.y - 5, 24, 10, std::vector<unsigned char>(24 * 10 * 4)};
+    for (size_t i = 0; i < image.bgra.size(); ++i)
+        image.bgra[i] = i / 4 % 3 == 0 ? 210 : 45;
+    return image;
+}
 Image screenshot;
 Image capture(HWND, RECT r) {
     Image image;
@@ -165,6 +188,12 @@ Image captureExact(HWND hwnd, RECT rect) {
     img.w = rect.right - rect.left;
     img.h = rect.bottom - rect.top;
     img.bgra.resize(4ull * img.w * img.h);
+    if (popup && img.w == 24 && img.h == 10) {
+        if (hideListButton && PtInRect(&rect, listButton))
+            popup = false;
+        else
+            return textPatch({rect.left + 12, rect.top + 5});
+    }
     if (img.w >= 50 && img.h >= 50) {
         for (int y = 0; y < 50; ++y)
             for (int x = 0; x < 50; ++x)
@@ -176,6 +205,7 @@ Image captureExact(HWND hwnd, RECT rect) {
 Reading read(const Image&, RECT, bool, bool readMenu, bool readAmount) {
     const char* item =
         secondSlot     ? (crossbow ? "Miracle Core Makeshift Crossbow" : "Legendary Rite Irradiated Tablet")
+        : rareGear     ? rareGear->title
         : nativeAmulet ? amuletDialogTitle.c_str()
                        : "Headhunter Heavy Belt";
     Reading result{wrong && !secondSlot ? "Wrong name" : (secondSlot && magicTablet ? "Ritual Tablet" : item),
@@ -191,6 +221,10 @@ Reading read(const Image&, RECT, bool, bool readMenu, bool readAmount) {
                           {"Greater Exalted Orb", {480, 780}},
                           {"Chaos Orb", {480, 815}},
                           {"Divine Orb", {480, 850}}};
+    result.buttonCenter = listButton;
+    result.buttonSample = textPatch(listButton);
+    for (auto& option : result.options)
+        option.sample = textPatch(option.center);
     return result;
 }
 using price_screen::equalText;
@@ -295,6 +329,32 @@ static std::optional<std::pair<RECT, bool>> fixtureDialog(const PluginSDK::Conte
 #undef price_screen
 #undef fixerPricesDirectory
 #undef scanner
+static void checkCatalogDialogNames() {
+    size_t namesChecked = 0;
+    for (const auto& [key, art] : merchant::inventoryUniques()) {
+        for (bool ru : {false, true}) {
+            const auto& card = art.text(ru);
+            market::Lot unique;
+            unique.rarity = 3;
+            unique.name = card.name.empty() ? art.displayName : card.name;
+            unique.base = card.base;
+            price_screen::Reading title{unique.name, "1", ru ? "Сфера хаоса" : "Chaos Orb",
+                                        ru ? "Выставить" : "List Item"};
+            const auto recognized = [&](const std::string& value, bool hidden = false) {
+                title.item = value;
+                return merchant::dialogCurrency(unique, title, ru, unique.base, hidden, true) == "Chaos Orb";
+            };
+            if (!recognized(unique.name) ||
+                (!unique.base.empty() &&
+                 (!recognized(unique.name + "\n" + unique.base) || !recognized(unique.base, true) ||
+                  (ru && !recognized(unique.base + " " + unique.name)))))
+                throw std::runtime_error("catalog listing title failed: " + unique.name);
+            ++namesChecked;
+        }
+    }
+    if (namesChecked < 200)
+        throw std::runtime_error("unique catalog coverage missing");
+}
 static void checkListingOrder() {
     merchant::MarketPrices ranks;
     ranks.currencies = {{"chaos orb", 1}, {"divine orb", 100}, {"exalted orb", .1}};
@@ -375,6 +435,12 @@ void shotChecks() {
                     [&](auto pixel) { return pixel == icons[0].icon.front(); }))
         throw std::runtime_error("missing merchant cell image");
     auto reading = price_screen::read(img, RECT{920, 504, 1640, 936}, false, false);
+    RECT visibleButton{1402, 840, 1581, 885};
+    const auto& label = reading.buttonSample;
+    RECT sampleRect{label.x, label.y, label.x + label.w, label.y + label.h};
+    if (!PtInRect(&visibleButton, reading.buttonCenter) ||
+        !price_screen::sameLabel(label, fixture::captureExact(fixture::game, sampleRect)))
+        throw std::runtime_error("List Item could not be located and verified in the game screenshot");
     market::Lot lot;
     lot.name = "Split Personality";
     lot.base = "Ruby";
@@ -393,8 +459,9 @@ void shotChecks() {
         throw std::runtime_error("accepted a different unique on the same base");
     lot.name = lot.base;
     lot.rarity = 2;
-    if (!merchant::dialogCurrency(lot, reading, false))
-        throw std::runtime_error("rare base and displayed name");
+    if (!merchant::dialogCurrency(lot, reading, false, lot.base, false, true) ||
+        merchant::dialogCurrency(lot, reading, false))
+        throw std::runtime_error("an unnamed rare on a shared base requires a verified slot");
     if (const char* discountPath = std::getenv("MR_TEST_DISCOUNT_IMAGE")) {
         std::ifstream discount(discountPath, std::ios::binary);
         if (!discount.read(reinterpret_cast<char*>(img.bgra.data()), img.bgra.size()))
@@ -737,7 +804,7 @@ void shopChecks() {
             return 1;
         InventoryItemAbi i{};
         i.address = fixture::beltAddress;
-        i.rarity = fixture::nativeAmulet ? 3 : 0;
+        i.rarity = fixture::rareGear ? 2 : fixture::nativeAmulet ? 3 : 0;
         i.width = i.height = 1;
         i.path_addr = 1;
         i.base_type_name_addr = 2;
@@ -796,7 +863,10 @@ void shopChecks() {
                                                 "LegendaryRite",
                                                 "additional_strength",
                                                 "map_summoning_circle"};
-        const char* text = fixture::nativeAmulet && a == 1   ? "Metadata/Items/Amulets/StellarAmulet"
+        const char* text = fixture::rareGear && a == 1       ? fixture::rareGear->path
+                           : fixture::rareGear && a == 2     ? fixture::rareGear->base
+                           : fixture::rareGear && a == 3     ? fixture::rareGear->name
+                           : fixture::nativeAmulet && a == 1 ? "Metadata/Items/Amulets/StellarAmulet"
                            : fixture::nativeAmulet && a == 2 ? "Stellar Amulet"
                            : fixture::nativeAmulet && a == 3 ? "Astramentis"
                            : fixture::crossbow && a == 4
@@ -810,8 +880,12 @@ void shopChecks() {
             strcpy_s(out, cap, text);
         return strlen(text) + 1;
     };
-    host.inventory.read_item_mods_summary = [](uintptr_t, ItemModsSummaryAbi* out) {
+    host.inventory.read_item_mods_summary = [](uintptr_t address, ItemModsSummaryAbi* out) {
         out->valid = 1;
+        if (fixture::rareGear && address == fixture::beltAddress) {
+            out->rarity = 2;
+            out->is_identified = 1;
+        }
         out->item_level = 80;
         return 1;
     };
@@ -852,13 +926,23 @@ void shopChecks() {
         return 1;
     };
     host.ui.read = [](uintptr_t n, UiElementAbi* out) {
-        if (!fixture::crossbow || !fixture::popup || (n != 42 && n != 43))
+        if ((!fixture::crossbow && fixture::sdkDialogLines.empty()) || !fixture::popup ||
+            (n != 42 && n != 43))
             return 0;
         out->valid = out->is_visible = 1;
         out->parent_addr = n == 42 ? 43 : 0;
         return 1;
     };
     host.ui.compute_screen_rect = [](uintptr_t n, float* x, float* y, float* w, float* h) {
+        if (!fixture::sdkDialogLines.empty()) {
+            if (n != 42 && n != 43 && (n < 101 || n >= 101 + fixture::sdkDialogLines.size()))
+                return 0;
+            *x = n == 43 ? 240.f : 480.f;
+            *y = n == 43 ? 350.f : n == 42 ? 375.f : 507.f + 20.f * float(n - 101);
+            *w = n == 43 ? 680.f : 200.f;
+            *h = n == 43 ? 400.f : n == 42 ? 28.f : 18.f;
+            return 1;
+        }
         if (!fixture::crossbow || (n != 42 && n != 43))
             return 0;
         if (n == 42) {
@@ -873,6 +957,22 @@ void shopChecks() {
             *h = 540;
         }
         return 1;
+    };
+    host.ui.is_visible = [](uintptr_t n) {
+        return int(fixture::popup && (n == 43 || (n >= 101 && n < 101 + fixture::sdkDialogLines.size())));
+    };
+    host.ui.enumerate_children = [](uintptr_t n, PsdkUiChildVisitorFn visit, void* data) {
+        if (n == 43)
+            for (size_t i = fixture::sdkDialogLines.size(); i > 0; --i)
+                visit(100 + i, int(i - 1), data);
+    };
+    host.ui.get_text = [](uintptr_t n, char* buffer, size_t capacity) -> size_t {
+        if (n < 101 || n >= 101 + fixture::sdkDialogLines.size())
+            return 0;
+        const auto& line = fixture::sdkDialogLines[n - 101];
+        if (buffer && capacity > line.size())
+            memcpy(buffer, line.c_str(), line.size() + 1);
+        return line.size() + 1;
     };
     c.Ui.Init(&host.ui, &host);
     c.Prices.Init(&host.prices, &host);
@@ -1053,6 +1153,20 @@ void shopChecks() {
     magicDialog.item = "Another Ritual Tablet";
     if (merchant::dialogCurrency(collector, magicDialog, false, "Ritual Tablet"))
         throw std::runtime_error("wrong affix was accepted");
+    for (const auto& [name, base, title, path] : fixture::reportedGear) {
+        market::Lot rare;
+        rare.rarity = 2;
+        rare.name = name;
+        rare.base = base;
+        price_screen::Reading text{title, "2", "Divine Orb", "List Item"};
+        if (!merchant::dialogCurrency(rare, text, false, base, false, true) ||
+            merchant::dialogCurrency(rare, text, false, base, false, false))
+            throw std::runtime_error("OCR error in a rare item's base must require the same item");
+        text.item = std::string("Other Name ") + base;
+        if (merchant::dialogCurrency(rare, text, false, base, false, true))
+            throw std::runtime_error("different rare name on the same base was accepted");
+    }
+    checkCatalogDialogNames();
     for (int rarity : {0, 1, 2, 3}) {
         market::Lot hidden;
         hidden.rarity = rarity;
@@ -1140,7 +1254,7 @@ void shopChecks() {
         frame();
     };
     const auto start = window->DC.CursorStartPos;
-    fixture::pointer = {LONG(start.x + 24), LONG(start.y + ImGui::GetFrameHeightWithSpacing() + 8)};
+    fixture::pointer = {LONG(start.x + 24), LONG(start.y + 2 * ImGui::GetFrameHeightWithSpacing() + 8)};
     io.AddMousePosEvent(float(fixture::pointer.x), float(fixture::pointer.y));
     frame();
     if (!fixture::capturesInput)
@@ -1795,10 +1909,8 @@ void shopChecks() {
             return text.find("poe2scout: 24.5") != text.npos && text.find("98 Сфера алхимии") != text.npos;
         },
         "shop did not use Scout prices after a source-only change");
-    auto* shopTabs = ImGui::GetCurrentContext()->TabBars.GetByKey(shopTabId);
-    if (!shopTabs ||
-        !std::strstr(ImGui::TabBarGetTabName(shopTabs, &shopTabs->Tabs[0]), "Test League · poe2scout"))
-        throw std::runtime_error("selected source missing from shop tab");
+    if (overlayText().find("Test League · poe2scout") == std::string::npos)
+        throw std::runtime_error("selected source missing from listings");
     settingsFrame();
     const auto scoutCatalog = settingsFrame();
     const auto scoutRates = merchant::MarketPrices::load(livePrices).tradeRates();
@@ -1823,9 +1935,8 @@ void shopChecks() {
         "old league recommendation submitted");
     if (fixture::listClicks != originalClicks || fixture::listed != 300)
         throw std::runtime_error("previous league price was posted");
-    shopTabs = ImGui::GetCurrentContext()->TabBars.GetByKey(shopTabId);
-    if (!shopTabs || !std::strstr(ImGui::TabBarGetTabName(shopTabs, &shopTabs->Tabs[0]), "Second League"))
-        throw std::runtime_error("new league missing from the shop tab");
+    if (overlayText().find("Second League") == std::string::npos)
+        throw std::runtime_error("new league missing from listings");
     settingsFrame();
     auto missing = settingsFrame();
     if (merchant::MarketPrices::configured(livePrices).league != "Second League" ||
@@ -2068,6 +2179,18 @@ void shopChecks() {
         throw std::runtime_error("a stale unidentified price started a listing edit");
     fixture::staleAmuletAmount = false;
     waitForRefresh();
+    fixture::hideListButton = true;
+    ImGui::ActivateItemByID(ImHashStr("###suggested", 0, firstRow));
+    until(
+        [&] {
+            return fixture::edits > editsBeforeAmulet && !fixture::popup &&
+                   overlayText().find("Кнопка выставления исчезла") != std::string::npos;
+        },
+        "stale dialog button did not stop the queue");
+    if (fixture::listClicks != clicksBeforeAmulet || fixture::listed != 700)
+        throw std::runtime_error("clicked after the listing button disappeared");
+    fixture::hideListButton = false;
+    waitForRefresh();
     const int copiesBeforeAmulet = fixture::fieldCopies;
     ImGui::ActivateItemByID(ImHashStr("###suggested", 0, firstRow));
     until(
@@ -2081,12 +2204,69 @@ void shopChecks() {
     if (repricedAmulet.find("poe.ninja: 6.86 хаос") == repricedAmulet.npos ||
         repricedAmulet.find("Рекомендация:") != repricedAmulet.npos ||
         repricedAmulet.find("Выставить") != repricedAmulet.npos)
-        throw std::runtime_error("an unidentified amulet already at 6 Chaos should only show its market estimate");
+        throw std::runtime_error(
+            "an unidentified amulet already at 6 Chaos should only show its market estimate");
     if (fixture::fieldCopies <= copiesBeforeAmulet || fixture::unrelatedListingReads)
         throw std::runtime_error("unidentified base price check or single-slot SDK reads");
+    const auto wideSize = window->Size;
+    ImGui::SetWindowSize(window->Name, {350, wideSize.y});
+    frame();
+    frame();
+    const auto narrowText = overlayText();
+    const auto* narrowTable = ImGui::TableFindByID(tableId);
+    if (!narrowTable || narrowTable->ColumnsCount != 3 || narrowTable->InnerWindow->ScrollbarX ||
+        narrowText.find("Срок цены · ") == narrowText.npos || narrowText.find("6.86 хаос") == narrowText.npos)
+        throw std::runtime_error("compact listings lost the price, age or column layout");
+    ImGui::SetWindowSize(window->Name, wideSize);
+    frame();
+    frame();
+    if (ImGui::TableFindByID(tableId)->ColumnsCount != 5)
+        throw std::runtime_error("wide listings did not restore their columns");
     fixture::nativeAmulet = false;
-    fixture::beltCurrency = "Orb of Alchemy";
     merchant::fullNativeTab = false;
+    for (const auto& gear : fixture::reportedGear) {
+        fixture::rareGear = &gear;
+        fixture::listed = 2;
+        fixture::beltCurrency = "Divine Orb";
+        const int clicks = fixture::listClicks;
+        until([&] { return overlayText().find(gear.name) != std::string::npos; }, "missing rare listing");
+        ImGui::ActivateItemByID(ImHashStr("##lot", 0, firstRow));
+        frame();
+        ImGui::ActivateItemByID(ImHashStr("Снизить цену выбранных", 0, controls->ID));
+        until(
+            [&] {
+                return fixture::listClicks == clicks + 1 && fixture::listed == 1 &&
+                       overlayText().find("Подтверждено 1 из 1") != std::string::npos;
+            },
+            gear.title);
+    }
+    const fixture::RareGear nativeTitle{"Carrion Skewer", "Visceral Quiver", "Camon Skevver VisceraI Quiver",
+                                        "Metadata/Items/Quivers/Quiver"};
+    fixture::rareGear = &nativeTitle;
+    fixture::sdkDialogLines = {"Different item", nativeTitle.base};
+    fixture::listed = 2;
+    const int nativeTitleClicks = fixture::listClicks;
+    until([&] { return overlayText().find(nativeTitle.name) != std::string::npos; }, "missing quiver");
+    ImGui::ActivateItemByID(ImHashStr("##lot", 0, firstRow));
+    frame();
+    ImGui::ActivateItemByID(ImHashStr("Снизить цену выбранных", 0, controls->ID));
+    until([&] { return overlayText().find("Different item") != std::string::npos; },
+          "wrong SDK title accepted");
+    if (fixture::listClicks != nativeTitleClicks || fixture::listed != 2)
+        throw std::runtime_error("edited a different item on the same base");
+    fixture::sdkDialogLines = {nativeTitle.name, nativeTitle.base};
+    ImGui::ActivateItemByID(ImHashStr("##lot", 0, firstRow));
+    frame();
+    ImGui::ActivateItemByID(ImHashStr("Снизить цену выбранных", 0, controls->ID));
+    until(
+        [&] {
+            return fixture::listClicks == nativeTitleClicks + 1 && fixture::listed == 1 &&
+                   overlayText().find("Подтверждено 1 из 1") != std::string::npos;
+        },
+        "unreadable quiver title was not recovered from the dialog's SDK text");
+    fixture::sdkDialogLines.clear();
+    fixture::rareGear = nullptr;
+    fixture::beltCurrency = "Orb of Alchemy";
     host.read_item_listing = nullptr;
     merchant::useListingSnapshots = merchant::lockInDialog = false;
     overlay.stop(c);
