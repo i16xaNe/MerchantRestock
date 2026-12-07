@@ -104,9 +104,7 @@ void ShopController::stop(const PluginSDK::Context& c) {
     suspended = false;
     report.clear();
     confirmed = batchSize = 0;
-    if (overlayInput)
-        c.Overlay.SetWantsOverlayInput(false);
-    overlayInput = false;
+    releaseOverlayInput(c);
 }
 
 void ShopController::request(const PluginSDK::Context& c) {
@@ -115,6 +113,14 @@ void ShopController::request(const PluginSDK::Context& c) {
     pending = true;
     readAt = Clock::now() + 25ms;
     expires = Clock::now() + 2400ms;
+}
+
+void ShopController::startBatch() {
+    std::sort(jobs.begin(), jobs.end(), [](const Job& a, const Job& b) {
+        return std::tie(a.item.x, a.item.y) < std::tie(b.item.x, b.item.y);
+    });
+    batchSize = int(jobs.size()) + int(report.size());
+    confirmed = 0;
 }
 
 void ShopController::begin(const PluginSDK::Context& c, Job job, Task kind) {

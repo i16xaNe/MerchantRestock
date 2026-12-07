@@ -1,7 +1,7 @@
 param([Parameter(Mandatory)][string]$Catalog,
-      [string]$CacheDirectory=(Join-Path $PSScriptRoot '../.build/unique-cards'))
+      [string]$CacheDirectory=(Join-Path $PSScriptRoot '../../../.build/unique-cards'))
 $ErrorActionPreference='Stop'
-$directory=Join-Path $PSScriptRoot '../Plugins/MerchantRestock/src/Art'
+$directory=Join-Path $PSScriptRoot '../src/Art'
 $items=@{}
 foreach($item in (Get-Content $Catalog -Raw | ConvertFrom-Json -AsHashtable).Values){$items[$item.name[0]]=$item}
 function Plain([string]$html){

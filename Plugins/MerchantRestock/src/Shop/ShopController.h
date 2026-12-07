@@ -10,20 +10,25 @@
 #include <chrono>
 #include <deque>
 #include <future>
+
 struct ImGuiViewport;
+
 namespace merchant {
+
 class ShopController {
-  public:
-    void syncLanguage(const PluginSDK::Context&);
-    void drawLanguage(const PluginSDK::Context&);
+public:
     void loadSettings(const std::filesystem::path& directory);
-    void drawBlacklist(const PluginSDK::Context&);
     void frame(const PluginSDK::Context&);
     void stop(const PluginSDK::Context&);
 
-  private:
+    void syncLanguage(const PluginSDK::Context&);
+    void drawLanguage(const PluginSDK::Context&);
+    void drawBlacklist(const PluginSDK::Context&);
+
+private:
     using Clock = std::chrono::steady_clock;
     using Moment = Clock::time_point;
+
     enum class Step {
         idle,
         fresh,
@@ -50,6 +55,7 @@ class ShopController {
         cancelling
     };
     enum class Task { inspect, discount, verify };
+
     struct Job {
         market::Lot item;
         market::Price before, after;
@@ -57,27 +63,13 @@ class ShopController {
         std::optional<PriceSelection> priceSelection{};
         uintptr_t address{};
     };
+
     struct FocusSnapshot {
         int source;
         std::string header;
         std::vector<ShopRow> rows;
     };
-    std::optional<FocusSnapshot> focusSnapshot;
-    Scanner scanner;
-    ListingHistory history;
-    std::string historyTab;
-    int minimumAge{}, dayRange{30}, historyOffset{};
-    bool ageInDays{};
-    std::int64_t hoveredHistoryId{};
-    void observeTab(const Frame& frame, std::vector<ShopRow>& observedRows);
-    MarketPrices marketPrices;
-    std::set<std::string> excludedUniques;
-    std::filesystem::path blacklistFile;
-    Message blacklistError;
-    bool russian{}, settingsSaveFailed{};
-    ShopSettings settings;
-    IconRenderer icons;
-    ShopLayout layout;
+
     struct BlacklistRow {
         std::string name, display, category;
         Message priceLabel;
@@ -88,19 +80,67 @@ class ShopController {
         bool iconLoaded{};
         std::vector<uint32_t> icon;
     };
+
+    void releaseOverlayInput(const PluginSDK::Context&);
+    bool isOverlayWindow(HWND foreground) const;
+    void rememberTabOnFocusLoss();
+    bool hideForShopPopup(const PluginSDK::Context&, HWND foreground, Moment now);
+    bool refreshPanel(const PluginSDK::Context&, HWND foreground, Moment now);
+    std::string activeLabel(const PluginSDK::Context&) const;
+    void observeTab(const Frame& frame, std::vector<ShopRow>& observedRows);
+    void request(const PluginSDK::Context&);
+    void reset(const Message& reason = {});
+
+    void startBatch();
+    void begin(const PluginSDK::Context&, Job, Task);
+    void advanceQueue(const PluginSDK::Context&, const Panel&, POINT);
+    void readCopiedListing(const PluginSDK::Context&, ShopRow&, Moment);
+    void verifyPrice(ShopRow&, Moment);
+    void abort(const Message& reason);
+    void skip(ShopRow* row, const Message& reason);
+    Message listingName(const market::Lot&);
+    ShopRow* rowFor(const market::Lot&);
+
+    void advancePriceDialog(const PluginSDK::Context&, ShopRow&, Moment);
+    void focusAmount(const PluginSDK::Context&, Step afterFocus = Step::enteringAmount);
+    void chooseCurrencyOrAmount(const PluginSDK::Context&);
+    void cancelLot(const PluginSDK::Context&, const Message& reason, bool markRow = true);
+    void sample(const PluginSDK::Context&, Step resultStep);
+
+    void draw(const PluginSDK::Context&, int floor);
+    bool drawLots(int floor, const Rect&, const ImGuiViewport*, float sx, float sy);
+    void drawMarketLine(const std::string& count = {}) const;
+    void progress(const ImGuiViewport*, float, float);
+    void updatePrices(bool checkConfigNow = false);
+    void rebuildBlacklist();
+    bool saveBlacklist(const std::set<std::string>& names);
+
+    std::optional<FocusSnapshot> focusSnapshot;
+    Scanner scanner;
+    ListingHistory history;
+    std::string historyTab;
+    int minimumAge{}, dayRange{30}, historyOffset{};
+    bool ageInDays{};
+    std::int64_t hoveredHistoryId{};
+
+    MarketPrices marketPrices;
+    std::set<std::string> excludedUniques;
+    std::filesystem::path blacklistFile;
+    Message blacklistError;
+    bool russian{}, settingsSaveFailed{};
+    ShopSettings settings;
+    IconRenderer icons;
+    ShopLayout layout;
     std::vector<BlacklistRow> blacklistRows;
     bool blacklistDirty{true};
     int blacklistCategory{};
     bool onlyExcluded{};
-    void rebuildBlacklist();
     char uniqueSearch[128]{};
-    bool saveBlacklist(const std::set<std::string>& names);
     std::future<MarketPrices> priceRead;
-
     Moment nextPriceRead{}, nextConfigCheck{};
     std::filesystem::file_time_type snapshotTime{};
     uint64_t priceRevision{}, loadingRevision{};
-    void updatePrices(bool checkConfigNow = false);
+
     HWND game{};
     uint64_t area{};
     std::optional<Panel> panel;
@@ -109,6 +149,7 @@ class ShopController {
     Message status, skipReason;
     bool markSkippedRow{true};
     std::vector<ShopRow> rows;
+
     std::deque<Job> jobs;
     std::optional<Job> current;
     std::future<price_screen::Reading> reading;
@@ -117,20 +158,19 @@ class ShopController {
     std::optional<std::pair<RECT, bool>> dialog;
     Step step{Step::idle};
     Task task{Task::inspect};
-    bool pending{}, fresh{}, ownsDialog{}, haveCursor{}, scanning{}, overlayInput{}, mouseDown{}, keyDown{},
-        suspended{};
+    bool pending{}, fresh{}, scanning{};
+    bool ownsDialog{}, haveCursor{}, suspended{};
+    bool overlayInput{}, mouseDown{}, keyDown{};
     bool liveListings{}, emptyTabConfirmed{};
     Moment verifyBy{};
-    bool hideDuringScan{}, yieldingInput{}, retriedCopy{}, retriedDialog{}, retriedOpen{}, retriedEdit{},
-        retriedSnapshot{}, listingDismissed{};
+    bool hideDuringScan{}, yieldingInput{}, listingDismissed{};
+    bool retriedCopy{}, retriedDialog{}, retriedOpen{}, retriedEdit{}, retriedSnapshot{};
     Moment focusDeadline{}, nextFocusAttempt{};
     DWORD clipboardBefore{};
     int detailRetries{};
     Moment retryDetailsAt{};
     int percent{10}, batchSize{}, confirmed{};
     std::vector<Message> report;
-    void startBatch();
-    void progress(const ImGuiViewport*, float, float);
     POINT savedCursor{}, aim{};
     Moment panelMissingSince{}, probeAt{}, previewAt{}, readAt{}, expires{}, next{}, lastMove{};
     Moment shopPopupProbeAt{};
@@ -138,25 +178,5 @@ class ShopController {
     POINT lastMouse{};
     bool namedFrame{};
     std::optional<int> inventorySource;
-    void abort(const Message& reason);
-    void skip(ShopRow* row, const Message& reason);
-    void reset(const Message& reason = {});
-    void request(const PluginSDK::Context&);
-    void advanceQueue(const PluginSDK::Context&, const Panel&, POINT);
-    void readCopiedListing(const PluginSDK::Context&, ShopRow&, Moment);
-    void verifyPrice(ShopRow&, Moment);
-    void advancePriceDialog(const PluginSDK::Context&, ShopRow&, Moment);
-    void begin(const PluginSDK::Context&, Job, Task);
-    void focusAmount(const PluginSDK::Context&, Step afterFocus = Step::enteringAmount);
-    void chooseCurrencyOrAmount(const PluginSDK::Context&);
-    void cancelLot(const PluginSDK::Context&, const Message& reason, bool markRow = true);
-    void sample(const PluginSDK::Context&, Step resultStep);
-    std::string activeLabel(const PluginSDK::Context&) const;
-    void draw(const PluginSDK::Context&, int floor);
-    void drawMarketLine(const std::string& count = {}) const;
-    bool drawLots(int floor, const Rect&, const ImGuiViewport*, float sx, float sy);
-    bool isOverlayWindow(HWND foreground) const;
-    Message listingName(const market::Lot&);
-    ShopRow* rowFor(const market::Lot&);
 };
 }

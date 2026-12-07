@@ -1,8 +1,9 @@
 BasedOnStyle: LLVM
 IndentWidth: 4
+AccessModifierOffset: -4
 ContinuationIndentWidth: 4
 ColumnLimit: 110
-AllowShortFunctionsOnASingleLine: Empty
+AllowShortFunctionsOnASingleLine: InlineOnly
 AllowShortIfStatementsOnASingleLine: Never
 AllowShortLoopsOnASingleLine: false
 PointerAlignment: Left

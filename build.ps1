@@ -54,7 +54,7 @@ try {
 
     if ($Test) {
         $imguiObjects = $imgui | ForEach-Object { "$_.obj" }
-        & $compiler @flags "/I$src" "$PSScriptRoot/tests/manager.cpp" "$PSScriptRoot/tests/shop.cpp" ListingMatch.obj MarketPrices.obj ShopSettings.obj ListingHistory.obj ItemArt.obj ItemArt.res MerchantScanner.obj ItemCard.obj ShopLayout.obj PriceScreen.obj @imguiObjects "/Fe:$build/verify.exe" /link /MACHINE:X64 @libraries
+        & $compiler @flags "/I$src" "$plugin/tests/manager.cpp" "$plugin/tests/shop.cpp" ListingMatch.obj MarketPrices.obj ShopSettings.obj ListingHistory.obj ItemArt.obj ItemArt.res MerchantScanner.obj ItemCard.obj ShopLayout.obj PriceScreen.obj @imguiObjects "/Fe:$build/verify.exe" /link /MACHINE:X64 @libraries
         if ($LASTEXITCODE) { throw "Test host build failed ($LASTEXITCODE)." }
         & "$build/verify.exe" "$build/MerchantRestock.dll"
         if ($LASTEXITCODE) { throw "Plugin verification failed ($LASTEXITCODE)." }

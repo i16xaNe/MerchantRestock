@@ -12,68 +12,66 @@ POEFIXER_PLUGIN_INFO(
     "with unique price suggestions from Fixer's selected source.")
 
 namespace merchant {
+
 class MerchantRestock final : public PluginSDK::Plugin {
-  public:
-    const char* GetName() const override {
-        return "MerchantRestock";
+public:
+    const char* GetName() const override { return "MerchantRestock"; }
+    bool WantsOverlay() const override { return true; }
+
+    ~MerchantRestock() override { OnDisable(); }
+
+    void OnEnable(bool) override {
+        std::lock_guard guard(m_mutex);
+        m_shop.loadSettings(DirectoryPath());
+        m_lastError.clear();
+        m_enabled = true;
     }
-    bool WantsOverlay() const override {
+
+    void OnDisable() override {
+        std::lock_guard guard(m_mutex);
+        if (m_enabled) {
+            m_shop.stop(*ctx());
+            m_enabled = false;
+        }
+    }
+
+    void DrawUI() override {
+        std::lock_guard guard(m_mutex);
+        if (!BindImGui())
+            return;
+
+        try {
+            m_shop.frame(*ctx());
+        } catch (const std::exception& e) {
+            m_lastError = e.what();
+            m_shop.stop(*ctx());
+        }
+    }
+
+    void DrawSettings() override {
+        std::lock_guard guard(m_mutex);
+        if (!BindImGui())
+            return;
+
+        m_shop.drawLanguage(*ctx());
+        if (!m_lastError.empty())
+            PluginUi::Hint(m_lastError.c_str());
+    }
+
+private:
+    bool BindImGui() const {
+        if (!m_enabled || !ctx()->ImGuiContext)
+            return false;
+        ImGui::SetCurrentContext(static_cast<ImGuiContext*>(ctx()->ImGuiContext));
         return true;
     }
-    void OnEnable(bool) override;
-    void OnDisable() override;
-    void DrawUI() override;
-    void DrawSettings() override;
-    ~MerchantRestock() override;
 
-  private:
-    std::mutex lock;
-    bool enabled{};
-    std::string lastError;
-    ShopController shop;
+    std::mutex m_mutex;
+    bool m_enabled{};
+    std::string m_lastError;
+    ShopController m_shop;
 };
 
-void MerchantRestock::OnEnable(bool) {
-    std::lock_guard guard(lock);
-    shop.loadSettings(DirectoryPath());
-    lastError.clear();
-    enabled = true;
-}
-
-void MerchantRestock::OnDisable() {
-    std::lock_guard guard(lock);
-    if (enabled)
-        shop.stop(*ctx());
-    enabled = false;
-}
-
-MerchantRestock::~MerchantRestock() {
-    OnDisable();
-}
-
-void MerchantRestock::DrawUI() {
-    std::lock_guard guard(lock);
-    if (!enabled || !ctx()->ImGuiContext)
-        return;
-    ImGui::SetCurrentContext(static_cast<ImGuiContext*>(ctx()->ImGuiContext));
-    try {
-        shop.frame(*ctx());
-    } catch (const std::exception& e) {
-        lastError = e.what();
-        shop.stop(*ctx());
-    }
-}
-
-void MerchantRestock::DrawSettings() {
-    std::lock_guard guard(lock);
-    if (!enabled || !ctx()->ImGuiContext)
-        return;
-    ImGui::SetCurrentContext(static_cast<ImGuiContext*>(ctx()->ImGuiContext));
-    shop.syncLanguage(*ctx());
-    shop.drawLanguage(*ctx());
-    if (!lastError.empty())
-        PluginUi::Hint(lastError.c_str());
-}
 }
 
 extern "C" PLUGIN_API PluginSDK::Plugin* CreatePlugin() {

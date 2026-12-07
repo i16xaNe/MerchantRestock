@@ -583,34 +583,34 @@ void shopChecks() {
     }
     merchant::ShopRow divine;
     divine.current = {3, "Divine Orb"};
-    if (merchant::reduced(divine, 0, 1) ||
-        merchant::reduced(divine, 100, 1) != market::Price{1, "Divine Orb"})
+    if (merchant::TradeRates{}.discountedListing(divine.current, 0, 1) ||
+        merchant::TradeRates{}.discountedListing(divine.current, 100, 1) != market::Price{1, "Divine Orb"})
         throw std::runtime_error("discount slider endpoints");
-    if (merchant::reduced(divine, 10, 1) != market::Price{2, "Divine Orb"} ||
-        merchant::reduced(divine, 80, 1, {125, .025}) != market::Price{75, "Chaos Orb"} ||
-        merchant::reduced(divine, 80, 1))
+    if (merchant::TradeRates{}.discountedListing(divine.current, 10, 1) != market::Price{2, "Divine Orb"} ||
+        merchant::TradeRates{125, .025}.discountedListing(divine.current, 80, 1) != market::Price{75, "Chaos Orb"} ||
+        merchant::TradeRates{}.discountedListing(divine.current, 80, 1))
         throw std::runtime_error("Divine discounts only need rates when converting");
     const merchant::TradeRates rates{100, .025};
     merchant::ShopRow chaos;
     chaos.current = {300, "Chaos Orb"};
-    if (merchant::reduced(chaos, 10, 1, rates) != market::Price{2, "Divine Orb"} ||
-        merchant::reduced(chaos, 10, 1, {90, .025}) != market::Price{3, "Divine Orb"})
+    if (rates.discountedListing(chaos.current, 10, 1) != market::Price{2, "Divine Orb"} ||
+        merchant::TradeRates{90, .025}.discountedListing(chaos.current, 10, 1) != market::Price{3, "Divine Orb"})
         throw std::runtime_error("discount did not follow the league's Divine rate");
     chaos.current = {3, "Chaos Orb"};
-    if (merchant::reduced(chaos, 20, 1, rates) != market::Price{2, "Chaos Orb"} ||
-        merchant::reduced(chaos, 5, 1, rates) != market::Price{2, "Chaos Orb"})
+    if (rates.discountedListing(chaos.current, 20, 1) != market::Price{2, "Chaos Orb"} ||
+        rates.discountedListing(chaos.current, 5, 1) != market::Price{2, "Chaos Orb"})
         throw std::runtime_error("whole Chaos must be below the asking price");
     chaos.current.amount = 1;
-    if (merchant::reduced(chaos, 20, 1, rates) != market::Price{32, "Exalted Orb"})
+    if (rates.discountedListing(chaos.current, 20, 1) != market::Price{32, "Exalted Orb"})
         throw std::runtime_error("sub-Chaos discount in Exalted");
     merchant::ShopRow exalted;
     exalted.current = {4852, "Exalted Orb"};
-    if (merchant::reduced(exalted, 10, 1, {11.9f, .031548f}) != market::Price{11, "Divine Orb"} ||
-        merchant::reduced(exalted, 10, 1, {200, .031548f}) != market::Price{137, "Chaos Orb"} ||
-        merchant::reduced(exalted, 10, 1))
+    if (merchant::TradeRates{11.9f, .031548f}.discountedListing(exalted.current, 10, 1) != market::Price{11, "Divine Orb"} ||
+        merchant::TradeRates{200, .031548f}.discountedListing(exalted.current, 10, 1) != market::Price{137, "Chaos Orb"} ||
+        merchant::TradeRates{}.discountedListing(exalted.current, 10, 1))
         throw std::runtime_error("Exalted listing did not move to the appropriate tier");
     exalted.current = {1, "Exalted Orb"};
-    if (merchant::reduced(exalted, 50, 1, rates))
+    if (rates.discountedListing(exalted.current, 50, 1))
         throw std::runtime_error("a discount must not raise a minimum listing");
     const merchant::TradeRates boundary{12.7, .26};
     if (boundary.roundedListing(12.7, 15, 1) != market::Price{1, "Divine Orb"} ||
@@ -631,10 +631,10 @@ void shopChecks() {
         throw std::runtime_error("unavailable exchange rate or no affordable whole Exalted");
     merchant::ShopRow expensive;
     expensive.current = {32323232, "Orb of Alchemy"};
-    if (merchant::reduced(expensive, 10, 1) != market::Price{29090909, "Orb of Alchemy"})
+    if (merchant::TradeRates{}.discountedListing(expensive.current, 10, 1) != market::Price{29090909, "Orb of Alchemy"})
         throw std::runtime_error("large price discount overflow");
     expensive.current.amount = 2147483647;
-    if (merchant::reduced(expensive, 1, 1)->amount != 2126008811)
+    if (merchant::TradeRates{}.discountedListing(expensive.current, 1, 1)->amount != 2126008811)
         throw std::runtime_error("maximum price discount");
     if (merchant::fieldAmount("290 909") != 290909 || merchant::fieldAmount("290 90") ||
         merchant::fieldAmount("290 909 alch") || merchant::fieldAmount("1/4") != .25 ||

@@ -11,31 +11,6 @@ using namespace std::chrono_literals;
 static Message missingExchangeRate() {
     return {"Waiting for a Fixer exchange rate", "Ожидаю курс валюты от Fixer"};
 }
-static std::optional<market::Price> reduced(const ShopRow& row, int percent, int floor, TradeRates trade = {},
-                                            Message* issue = nullptr) {
-    const auto& price = row.current;
-    if (!row.canReprice() || percent < 1 || percent > 100)
-        return {};
-    const double discounted = percent == 100 ? double(floor) : price.amount * (100 - percent) / 100.0;
-    if (!isTradeCurrency(price.currency) || (price.currency == "Divine Orb" && discounted >= 1)) {
-        const double count = price.currency == "Divine Orb" ? std::floor(snapCurrencyInteger(discounted))
-                                                            : std::max(double(floor), std::round(discounted));
-        if (count < floor || count >= price.amount || count > std::numeric_limits<int>::max())
-            return {};
-        return market::Price{count, price.currency};
-    }
-    const double unit = trade.inChaos(price.currency);
-    if (!validCurrencyRate(unit)) {
-        if (issue)
-            *issue = missingExchangeRate();
-        return {};
-    }
-    bool missingRate = false;
-    auto target = trade.roundedListing(discounted * unit, price.amount * unit, floor, &missingRate);
-    if (issue && missingRate)
-        *issue = missingExchangeRate();
-    return target;
-}
 static int rowGroup(const ShopRow& row) {
     if (row.cardRarity == 3)
         return row.isLocked() ? 1 : 0;
@@ -133,13 +108,6 @@ static bool listOrder(const ListingView& a, const ListingView& b) {
     }
     return std::tie(left.lot.x, left.lot.y) < std::tie(right.lot.x, right.lot.y);
 }
-void ShopController::startBatch() {
-    std::sort(jobs.begin(), jobs.end(), [](const Job& a, const Job& b) {
-        return std::tie(a.item.x, a.item.y) < std::tie(b.item.x, b.item.y);
-    });
-    batchSize = int(jobs.size()) + int(report.size());
-    confirmed = 0;
-}
 void ShopController::progress(const ImGuiViewport* vp, float sx, float sy) {
     std::string label;
     if (scanning) {
@@ -210,7 +178,13 @@ bool ShopController::drawLots(int floor, const Rect& cells, const ImGuiViewport*
             issue = Message("Waiting for Fixer prices", "Ожидаю цены Fixer");
             return {};
         }
-        return reduced(row, percent, floor, trade, &issue);
+        if (!row.canReprice())
+            return {};
+        bool missingRate = false;
+        auto price = trade.discountedListing(row.current, percent, floor, &missingRate);
+        if (missingRate)
+            issue = missingExchangeRate();
+        return price;
     };
     const auto& style = ImGui::GetStyle();
     const auto theme = PluginUi::Colors();

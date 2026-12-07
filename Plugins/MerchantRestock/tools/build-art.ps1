@@ -1,5 +1,5 @@
 param([Parameter(Mandatory)][string]$Data,
-      [string]$NinjaIconCache=(Join-Path $PSScriptRoot '../.build/ninja-icons'))
+      [string]$NinjaIconCache=(Join-Path $PSScriptRoot '../../../.build/ninja-icons'))
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Drawing
 $side=64
@@ -13,7 +13,7 @@ public static class RestockRgba {
 }
 '@
 $source=(Resolve-Path $Data).Path
-$outDir=[IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot '../Plugins/MerchantRestock/src/Art')).FullName
+$outDir=[IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot '../src/Art')).FullName
 $base=Get-Content (Join-Path $source 'base_items.json') -Raw | ConvertFrom-Json -AsHashtable
 $unique=Get-Content (Join-Path $source 'uniques.json') -Raw | ConvertFrom-Json -AsHashtable
 $index=[Collections.Generic.SortedDictionary[string,int]]::new([StringComparer]::Ordinal)

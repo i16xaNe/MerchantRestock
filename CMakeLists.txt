@@ -26,15 +26,59 @@ add_library(merchant_imgui STATIC "${FIXER_SDK}/imgui/imgui.cpp" "${FIXER_SDK}/i
 target_include_directories(merchant_imgui PUBLIC "${FIXER_SDK}/imgui")
 target_link_libraries(merchant_imgui PUBLIC imm32 gdi32)
 
-add_subdirectory(Plugins/MerchantRestock)
+set(plugin "${CMAKE_CURRENT_SOURCE_DIR}/Plugins/MerchantRestock")
+set(src "${plugin}/src")
+add_library(merchant_domain STATIC
+  "${src}/Art/ItemArt.cpp"
+  "${src}/Core/ListingHistory.cpp"
+  "${src}/Core/MarketPrices.cpp"
+  "${src}/Core/ShopSettings.cpp"
+  "${src}/Game/MerchantScanner.cpp"
+  "${src}/Shop/ListingMatch.cpp"
+)
+target_include_directories(merchant_domain PUBLIC "${src}" "${FIXER_SDK}" "${FIXER_SDK}/imgui")
+target_link_libraries(merchant_domain PUBLIC user32 winsqlite3)
+
+add_library(MerchantRestock SHARED
+  "${plugin}/MerchantRestock.cpp"
+  "${src}/Art/ItemArt.rc"
+  "${src}/Game/PriceScreen.cpp"
+  "${src}/Game/ShopInput.cpp"
+  "${src}/Shop/PriceDialog.cpp"
+  "${src}/Shop/RepricingQueue.cpp"
+  "${src}/Shop/ShopController.cpp"
+  "${src}/Shop/ShopRows.cpp"
+  "${src}/UI/ItemCard.cpp"
+  "${src}/UI/ShopCatalog.cpp"
+  "${src}/UI/ShopLayout.cpp"
+  "${src}/UI/ShopWindow.cpp"
+)
+target_include_directories(MerchantRestock PRIVATE "${src}/Art")
+target_compile_definitions(MerchantRestock PRIVATE PLUGIN_EXPORTS)
+target_link_libraries(MerchantRestock PRIVATE merchant_domain merchant_imgui windowsapp)
+set_target_properties(MerchantRestock PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Plugins/MerchantRestock")
+install(TARGETS MerchantRestock RUNTIME DESTINATION Plugins/MerchantRestock)
+
 include(CTest)
+if(BUILD_TESTING)
+  add_executable(merchant_tests
+    "${plugin}/tests/manager.cpp"
+    "${plugin}/tests/shop.cpp"
+    "${src}/Art/ItemArt.rc"
+    "${src}/Game/PriceScreen.cpp"
+    "${src}/UI/ItemCard.cpp"
+    "${src}/UI/ShopLayout.cpp"
+  )
+  target_include_directories(merchant_tests PRIVATE "${src}/Art")
+  target_link_libraries(merchant_tests PRIVATE merchant_domain merchant_imgui windowsapp)
+  set_target_properties(merchant_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
+  add_test(NAME merchant_manager COMMAND merchant_tests $<TARGET_FILE:MerchantRestock>)
+endif()
+
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/diagnostics/CMakeLists.txt")
   option(BUILD_MERCHANT_SHOP_PROBE "Build the standalone shop diagnostics plugin" OFF)
   if(BUILD_MERCHANT_SHOP_PROBE)
     add_subdirectory(diagnostics)
   endif()
-endif()
-if(BUILD_TESTING)
-  add_subdirectory(tests)
 endif()
 

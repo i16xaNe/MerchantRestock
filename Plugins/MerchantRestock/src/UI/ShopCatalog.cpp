@@ -6,76 +6,8 @@
 #include <plugin_sdk/PluginUi.h>
 
 namespace merchant {
-using namespace std::chrono_literals;
-void ShopController::updatePrices(bool checkConfigNow) {
-    const auto now = Clock::now();
-    if (checkConfigNow || now >= nextConfigCheck) {
-        nextConfigCheck = now + 400ms;
-        const auto directory = fixerPricesDirectory();
-        auto selected = MarketPrices::configured(directory);
-        std::error_code ec;
-        const auto modified = selected.source.empty()
-                                  ? std::filesystem::file_time_type{}
-                                  : std::filesystem::last_write_time(selected.snapshotPath(directory), ec);
-        if (selected != marketPrices.selection || modified != snapshotTime) {
-            ++priceRevision;
-            snapshotTime = modified;
-            marketPrices = {};
-            marketPrices.selection = std::move(selected);
-            blacklistDirty = true;
-            nextPriceRead = {};
-        }
-    }
-    if (priceRead.valid()) {
-        if (priceRead.wait_for(0ms) != std::future_status::ready)
-            return;
-        auto loaded = priceRead.get();
-        if (loadingRevision == priceRevision) {
-            if (loaded.selection == marketPrices.selection) {
-                marketPrices = std::move(loaded);
-                blacklistDirty = true;
-                nextPriceRead = now + 1min;
-            } else
-                nextPriceRead = now + 1s;
-        }
-    }
-    if (marketPrices.selection.source.empty() || now < nextPriceRead)
-        return;
-    loadingRevision = priceRevision;
-    priceRead = std::async(std::launch::async,
-                           [directory = fixerPricesDirectory(), selection = marketPrices.selection] {
-                               return MarketPrices::load(directory, selection);
-                           });
-}
-void ShopController::loadSettings(const std::filesystem::path& directory) {
-    layout.load(directory);
-    history.configure(directory);
-    blacklistFile = directory / "recommendation-blacklist.txt";
-    settingsSaveFailed = !settings.load(directory);
-    excludedUniques.clear();
-    blacklistError.clear();
-    blacklistDirty = true;
-    std::ifstream in(blacklistFile);
-    std::string name;
-    while (std::getline(in, name))
-        if (!name.empty())
-            excludedUniques.insert(name);
-}
-void ShopController::syncLanguage(const PluginSDK::Context& c) {
-    const bool now = settings.mode() == 2 || (settings.mode() == 0 && c.Lang.UiLanguage() == "ru");
-    if (now == russian)
-        return;
-    russian = now;
-    previewAt = {};
-    retryDetailsAt = {};
-    detailRetries = 0;
-    for (auto& row : rows)
-        row.description.clear();
-    if (focusSnapshot)
-        for (auto& row : focusSnapshot->rows)
-            row.description.clear();
-}
 void ShopController::drawLanguage(const PluginSDK::Context& c) {
+    syncLanguage(c);
     PluginUi::BeginCard("languageCard");
     PluginUi::Heading(ICON_FA_SLIDERS, tr(russian, "Menu language", "Язык меню"));
     ImGui::SetNextItemWidth(std::min(ImGui::GetContentRegionAvail().x, 15.f * ImGui::GetFontSize()));

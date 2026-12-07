@@ -36,6 +36,32 @@ struct TradeRates {
         return currency == "Chaos Orb" ? 1.0 : 0.0;
     }
 
+    std::optional<market::Price> discountedListing(const market::Price& price, int percent, int minimum,
+                                                  bool* missingRate = nullptr) const {
+        if (missingRate)
+            *missingRate = false;
+        if (price.amount <= 0 || percent < 1 || percent > 100)
+            return {};
+
+        const double discounted = percent == 100 ? double(minimum) : price.amount * (100 - percent) / 100.0;
+        if (!isTradeCurrency(price.currency) || (price.currency == "Divine Orb" && discounted >= 1)) {
+            const double count = price.currency == "Divine Orb"
+                                     ? std::floor(snapCurrencyInteger(discounted))
+                                     : std::max(double(minimum), std::round(discounted));
+            if (count < minimum || count >= price.amount || count > std::numeric_limits<int>::max())
+                return {};
+            return market::Price{count, price.currency};
+        }
+
+        const double unit = inChaos(price.currency);
+        if (!validCurrencyRate(unit)) {
+            if (missingRate)
+                *missingRate = true;
+            return {};
+        }
+        return roundedListing(discounted * unit, price.amount * unit, minimum, missingRate);
+    }
+
     std::optional<market::Price> roundedListing(double targetChaos, double upperBoundChaos, int minimum,
                                                 bool* missingRate = nullptr) const {
         if (missingRate)
