@@ -35,20 +35,20 @@ void ShopController::cancelLot(const PluginSDK::Context& c, const Message& reaso
     next = Clock::now() + 120ms;
 }
 
-void ShopController::sample(const PluginSDK::Context& c, Step resultStep) {
+void ShopController::sample(const PluginSDK::Context& c, Step nextStep) {
     const auto [rect, ru] = *dialog;
-    const bool menu = resultStep == Step::readingMenu;
+    const bool menu = nextStep == Step::readingMenu;
     auto img = menu ? price_screen::capture(game, rect) : price_screen::captureExact(game, rect);
     if (img.bgra.empty()) {
         cancelLot(c, Message("Skipped: unable to read the price dialog", "Пропущен: окно цены не читается"));
         return;
     }
-    const bool readAmount =
-        resultStep == Step::reading || (resultStep == Step::readingAmount && current->after.amount < 10000);
-    reading = std::async(std::launch::async, [img = std::move(img), rect, ru, menu, readAmount] {
-        return price_screen::read(img, rect, ru, menu, readAmount);
-    });
-    step = resultStep;
+    const bool readAmount = nextStep == Step::reading;
+    reading = std::async(std::launch::async,
+                         [img = std::move(img), rect, ru, menu, readAmount, cache = dialogText] {
+                             return price_screen::read(img, rect, ru, menu, readAmount, cache.get());
+                         });
+    step = nextStep;
     next = Clock::now();
     expires = next + 4s;
 }
@@ -72,14 +72,14 @@ void ShopController::chooseCurrencyOrAmount(const PluginSDK::Context& c) {
 
 void ShopController::focusAmount(const PluginSDK::Context& c, Step afterFocus) {
     const auto b = price_screen::dialogBands(dialog->first).footer;
-    POINT field{LONG(b.left + .125 * (b.right - b.left)), LONG(b.top + .83 * (b.bottom - b.top))};
+    POINT field{LONG(b.left + .163 * (b.right - b.left)), LONG(b.top + .83 * (b.bottom - b.top))};
     if (!sameDialog(dialog, priceDialog(c)) || !shop_input::click(game, field, false)) {
         abort(Message("Could not select the price field.", "Не удалось выбрать поле суммы."));
         return;
     }
     aim = field;
     step = afterFocus;
-    next = Clock::now() + 40ms;
+    next = Clock::now() + 25ms;
 }
 
 void ShopController::advancePriceDialog(const PluginSDK::Context& c, ShopRow& row, Moment now) {
@@ -109,6 +109,33 @@ void ShopController::advancePriceDialog(const PluginSDK::Context& c, ShopRow& ro
         sample(c, Step::reading);
         return;
     }
+    if (step == Step::selectingAmount || step == Step::selectingOriginal) {
+        if (!sameDialog(dialog, priceDialog(c)) || !shop_input::selectAmount(game)) {
+            abort(Message("Could not select the amount.", "Не удалось выделить сумму."));
+            return;
+        }
+        step = step == Step::selectingOriginal ? Step::copyingOriginal : Step::enteringAmount;
+        next = now;
+        return;
+    }
+    if (step == Step::copyingOriginal || step == Step::copyingField) {
+        if (!sameDialog(dialog, priceDialog(c))) {
+            abort(Message("The price dialog changed.", "Окно цены изменилось."));
+            return;
+        }
+        clipboardBefore = GetClipboardSequenceNumber();
+        if (!shop_input::copySelection(game)) {
+            abort(Message("Could not copy the selected amount.", "Не удалось скопировать выделенную сумму."));
+            return;
+        }
+        if (step == Step::copyingOriginal) {
+            step = Step::checkingOriginal;
+            next = now;
+            expires = now + 850ms;
+            return;
+        }
+        step = Step::readingAmount;
+    }
     if (step == Step::settlingRead || step == Step::settlingAmount || step == Step::settlingMenu ||
         step == Step::settlingCurrency) {
         if (!sameDialog(dialog, priceDialog(c))) {
@@ -126,7 +153,12 @@ void ShopController::advancePriceDialog(const PluginSDK::Context& c, ShopRow& ro
             sample(c, Step::checkingCurrency);
             break;
         default:
-            sample(c, Step::readingAmount);
+            if (!shop_input::selectAmount(game)) {
+                abort(
+                    Message("Could not select the entered amount.", "Не удалось выделить введённую сумму."));
+                return;
+            }
+            sample(c, Step::copyingField);
             break;
         }
         return;
@@ -139,10 +171,8 @@ void ShopController::advancePriceDialog(const PluginSDK::Context& c, ShopRow& ro
                               "Истекло время чтения окна цены. Проверьте открытый диалог."));
                 return;
             }
-            if (reading.wait_for(0ms) != std::future_status::ready) {
-                next = now + 20ms;
+            if (reading.wait_for(0ms) != std::future_status::ready)
                 return;
-            }
         }
         if (!sameDialog(dialog, priceDialog(c))) {
             abort(Message("The price dialog changed.", "Окно цены изменилось."));
@@ -152,13 +182,13 @@ void ShopController::advancePriceDialog(const PluginSDK::Context& c, ShopRow& ro
             const double target = current->after.amount;
             if (row.isLocked() || !std::isfinite(target) || target <= 0 ||
                 target > std::numeric_limits<int>::max() || target != std::floor(target) ||
-                !shop_input::sendAmountKeys(static_cast<int>(target))) {
+                !shop_input::typeAmount(game, static_cast<int>(target))) {
                 abort(Message("Could not enter the amount for the selected item.",
                               "Не удалось ввести сумму для выбранного лота."));
                 return;
             }
             step = Step::settlingAmount;
-            next = now + 45ms;
+            next = now + 25ms;
             return;
         }
         auto result = reading.get();
@@ -284,52 +314,22 @@ void ShopController::advancePriceDialog(const PluginSDK::Context& c, ShopRow& ro
             return;
         }
         if (step == Step::reading) {
-            const auto full = market::amountText(current->before.amount);
             const bool baseOnly =
                 price_screen::equalText(dialogName(result.item), dialogName(row.lot.base)) &&
                 (unidentified || (expected.rarity == 1 && !price_screen::equalText(dialogName(expected.name),
                                                                                    dialogName(result.item))));
             const bool correctedBase = sameItem && matchesOcrBase(expected, dialogName(result.item));
             const bool unnamedRare = expected.rarity == 2 && expected.name == expected.base;
-            if (usedSdkTitle || baseOnly || correctedBase || unnamedRare || result.amount.empty() ||
-                (fieldAmount(result.amount) != current->before.amount &&
-                 (std::floor(current->before.amount) != current->before.amount || full.size() <= 4 ||
-                  result.amount.size() < 3 || !full.ends_with(result.amount)))) {
-                focusAmount(c, Step::copyingOriginal);
+            if (usedSdkTitle || baseOnly || correctedBase || unnamedRare ||
+                fieldAmount(result.amount) != current->before.amount) {
+                focusAmount(c, Step::selectingOriginal);
                 return;
             }
             chooseCurrencyOrAmount(c);
             return;
         }
-        if (fieldAmount(result.amount) != current->after.amount || current->after.amount >= 10000) {
-            clipboardBefore = GetClipboardSequenceNumber();
-            if (!shop_input::sendAmountKeys(std::nullopt)) {
-                abort(
-                    Message("Could not copy the amount entered.", "Не удалось скопировать введённую сумму."));
-                return;
-            }
-            step = Step::checkingField;
-            next = now + 35ms;
-            expires = now + 850ms;
-            return;
-        }
-        step = Step::confirming;
-    }
-    if (step == Step::copyingOriginal) {
-        if (!sameDialog(dialog, priceDialog(c))) {
-            abort(Message("The price dialog changed.", "Окно цены изменилось."));
-            return;
-        }
-        clipboardBefore = GetClipboardSequenceNumber();
-        if (!shop_input::sendAmountKeys(std::nullopt)) {
-            cancelLot(c,
-                      Message("Could not read the original amount.", "Не удалось прочитать исходную сумму."));
-            return;
-        }
-        step = Step::checkingOriginal;
-        next = now + 35ms;
+        step = Step::checkingField;
         expires = now + 850ms;
-        return;
     }
     if (step == Step::checkingOriginal || step == Step::checkingField) {
         if (!sameDialog(dialog, priceDialog(c))) {
@@ -344,6 +344,16 @@ void ShopController::advancePriceDialog(const PluginSDK::Context& c, ShopRow& ro
             return;
         }
         if (step == Step::checkingOriginal) {
+            if (!amount && !retriedOriginal) {
+                retriedOriginal = true;
+                focusAmount(c, Step::selectingOriginal);
+                return;
+            }
+            if (!amount) {
+                cancelLot(c, Message("Skipped: the price field did not respond",
+                                     "Пропущен: поле цены не ответило"));
+                return;
+            }
             if (amount != current->before.amount)
                 cancelLot(c, Message("Skipped: original field amount differed from the listing",
                                      "Пропущен: исходная сумма в поле не совпала с ценой лота"));

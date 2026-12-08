@@ -108,11 +108,14 @@ void ShopController::stop(const PluginSDK::Context& c) {
 }
 
 void ShopController::request(const PluginSDK::Context& c) {
-    scanner.request(c, liveListings && ownsDialog && step == Step::checkingListing ? inventorySource
-                                                                                   : std::nullopt);
+    const auto tab =
+        liveListings && ownsDialog && step == Step::checkingListing ? inventorySource : std::nullopt;
+    scanner.request(c, tab, current.has_value());
     pending = true;
-    readAt = Clock::now() + 25ms;
-    expires = Clock::now() + 2400ms;
+    const auto now = Clock::now();
+    readAt = current ? now : now + 25ms;
+    readInterval = current ? 30ms : 75ms;
+    expires = now + 2400ms;
 }
 
 void ShopController::startBatch() {
@@ -125,11 +128,13 @@ void ShopController::startBatch() {
 
 void ShopController::begin(const PluginSDK::Context& c, Job job, Task kind) {
     current = std::move(job);
+    if (kind == Task::discount)
+        dialogText = std::make_shared<price_screen::DialogTextCache>();
     buttonSample = {};
     task = kind;
     if (kind == Task::verify)
         verifyBy = Clock::now() + 2400ms;
-    retriedEdit = retriedDialog = retriedOpen = retriedSnapshot = false;
+    retriedOriginal = retriedEdit = retriedDialog = retriedOpen = retriedSnapshot = false;
     step = Step::fresh;
     request(c);
 }
@@ -177,7 +182,8 @@ void ShopController::advanceQueue(const PluginSDK::Context& c, const Panel& sell
                                  "Пропущен: истекло время проверки лота"));
             return;
         }
-        readAt = t + 75ms;
+        readAt = t + readInterval;
+        readInterval = std::min(readInterval * 2, 75ms);
         std::optional<int> requestedSlot;
         if (liveListings && current && (task != Task::verify || !jobs.empty()))
             requestedSlot = current->item.y * 12 + current->item.x;
@@ -383,7 +389,7 @@ void ShopController::advanceQueue(const PluginSDK::Context& c, const Panel& sell
                     return;
                 }
                 step = Step::opening;
-                next = t + 55ms;
+                next = t;
                 expires = t + 2200ms;
                 return;
             }
@@ -607,7 +613,7 @@ void ShopController::readCopiedListing(const PluginSDK::Context& c, ShopRow& row
             return;
         }
         step = Step::opening;
-        next = now + 55ms;
+        next = now;
         expires = now + 2200ms;
         return;
     }

@@ -2,6 +2,8 @@
 
 ## 1.0.6
 
+- Fixed price entry when the caret is between digits. The plugin checks the full amount before listing and retries once if the game misses the edit.
+- Reduced repeated text recognition and the wait for shop updates during repricing.
 - Added a Visual Studio 2022 solution for building the Windows x64 plugin.
 - Moved discount calculations into the pricing module and separated shop focus, tab refresh and price dialog handling. Updated the setup and build instructions.
 

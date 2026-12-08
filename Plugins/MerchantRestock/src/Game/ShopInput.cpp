@@ -12,38 +12,46 @@ bool controlsBusy() {
            pressed(VK_MENU);
 }
 
-bool sendAmountKeys(std::optional<int> amount) {
-    std::vector<INPUT> keys;
-    auto key = [&](WORD vk, bool up) {
-        INPUT i{};
-        i.type = INPUT_KEYBOARD;
-        i.ki.wVk = vk;
-        i.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
-        keys.push_back(i);
-    };
-    key(VK_CONTROL, false);
-    key('A', false);
-    key('A', true);
-    key(VK_CONTROL, true);
-    if (amount) {
-        for (char ch : std::to_string(*amount)) {
-            key(ch, false);
-            key(ch, true);
-        }
-    } else {
-        key(VK_CONTROL, false);
-        key('C', false);
-        key('C', true);
-        key(VK_CONTROL, true);
-    }
-    UINT count = UINT(keys.size());
-    UINT sent = SendInput(count, keys.data(), sizeof(INPUT));
-    if (sent != count && sent > 0) {
-        INPUT release = keys[sent - 1];
-        release.ki.dwFlags = KEYEVENTF_KEYUP;
-        SendInput(1, &release, sizeof(INPUT));
+static INPUT keyEvent(WORD code, bool up = false) {
+    INPUT event{};
+    event.type = INPUT_KEYBOARD;
+    event.ki.wVk = code;
+    event.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
+    return event;
+}
+
+static bool shortcut(HWND game, WORD key) {
+    if (GetForegroundWindow() != game || controlsBusy())
+        return false;
+    INPUT keys[]{keyEvent(VK_CONTROL), keyEvent(key), keyEvent(key, true), keyEvent(VK_CONTROL, true)};
+    const UINT sent = SendInput(4, keys, sizeof(INPUT));
+    if (sent == 2)
+        SendInput(1, &keys[2], sizeof(INPUT));
+    if (sent > 0 && sent < 4)
         SendInput(1, &keys[3], sizeof(INPUT));
+    return sent == 4;
+}
+
+bool selectAmount(HWND game) {
+    return shortcut(game, 'A');
+}
+
+bool copySelection(HWND game) {
+    return shortcut(game, 'C');
+}
+
+bool typeAmount(HWND game, int amount) {
+    if (amount <= 0 || GetForegroundWindow() != game || controlsBusy())
+        return false;
+    std::vector<INPUT> keys;
+    for (char digit : std::to_string(amount)) {
+        keys.push_back(keyEvent(digit));
+        keys.push_back(keyEvent(digit, true));
     }
+    const auto count = static_cast<UINT>(keys.size());
+    const UINT sent = SendInput(count, keys.data(), sizeof(INPUT));
+    if (sent % 2)
+        SendInput(1, &keys[sent], sizeof(INPUT));
     return sent == count;
 }
 

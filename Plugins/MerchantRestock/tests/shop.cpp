@@ -37,6 +37,8 @@ std::string amuletDialogTitle, beltCurrency = "Orb of Alchemy";
 POINT missedOpenPoint{}, openedCrossbowAt{};
 uintptr_t beltAddress = 1;
 bool ignoreNextEdit = false, magicTablet = false;
+bool missNextFieldCopy = false;
+int lostTabletSelections = 0, selectedFrame = -1;
 bool recreateAfterListing = false, badAmountOcr = false, tabletBoundsReady = true;
 int staleVerifyNotes = 0, notesAfterListing = 1;
 BOOL focusGame(HWND h) {
@@ -73,6 +75,7 @@ int keys(UINT count, INPUT* events, int) {
             openedCrossbowAt = pointer;
         secondSlot = pointer.x >= 65;
         popup = true;
+        selectedFrame = -1;
         menu = false;
         fieldCurrency = secondSlot ? tabletCurrency : beltCurrency;
         field = secondSlot ? tabletPrice : (staleAmuletAmount ? listed - 1 : listed);
@@ -93,7 +96,8 @@ int keys(UINT count, INPUT* events, int) {
             menu = false;
             return count;
         }
-        if (pointer.x > 350) {
+        selectedFrame = -1;
+        if (pointer.x > 362) {
             if (pointer.x != listButton.x || pointer.y != listButton.y || hideListButton ||
                 (secondSlot && !allowTablet))
                 throw std::runtime_error("unexpected listing button position or item");
@@ -105,14 +109,22 @@ int keys(UINT count, INPUT* events, int) {
         }
     } else if (first.type == INPUT_KEYBOARD && first.ki.wVk == VK_ESCAPE) {
         popup = false;
-    } else if (first.type == INPUT_KEYBOARD && first.ki.wVk == VK_CONTROL) {
-        std::string digits;
-        for (UINT i = 0; i < count; ++i)
-            if (!events[i].ki.dwFlags && events[i].ki.wVk >= '0' && events[i].ki.wVk <= '9')
-                digits += char(events[i].ki.wVk);
+    } else if (first.type == INPUT_KEYBOARD) {
         if (!popup || (secondSlot && !allowTablet))
             throw std::runtime_error("incorrect item edited");
-        if (digits.empty() && count == 8 && events[5].ki.wVk == 'C') {
+        if (first.ki.wVk == VK_CONTROL) {
+            if (count != 4)
+                throw std::runtime_error("field shortcut and text must be delivered separately");
+            if (events[1].ki.wVk == 'A') {
+                selectedFrame = ImGui::GetFrameCount();
+                return count;
+            }
+            if (events[1].ki.wVk != 'C' || selectedFrame < 0 || selectedFrame >= ImGui::GetFrameCount())
+                throw std::runtime_error("copied the field before it processed the selection");
+            if (missNextFieldCopy) {
+                missNextFieldCopy = false;
+                return count;
+            }
             copiedText = std::to_string(field);
             if (crossbow && field == 10800) {
                 copiedText = "10 800";
@@ -122,9 +134,20 @@ int keys(UINT count, INPUT* events, int) {
             ++fieldCopies;
             return count;
         }
+        if (selectedFrame < 0 || selectedFrame >= ImGui::GetFrameCount())
+            throw std::runtime_error("typed into the field before it processed the selection");
+        selectedFrame = -1;
         if (ignoreNextEdit) {
             ignoreNextEdit = false;
             return count;
+        }
+        std::string digits;
+        for (UINT i = 0; i < count; ++i)
+            if (!events[i].ki.dwFlags && events[i].ki.wVk >= '0' && events[i].ki.wVk <= '9')
+                digits += char(events[i].ki.wVk);
+        if (secondSlot && lostTabletSelections > 0) {
+            --lostTabletSelections;
+            digits = std::to_string(field).insert(1, digits);
         }
         field = std::stoi(digits);
         ++edits;
@@ -132,6 +155,7 @@ int keys(UINT count, INPUT* events, int) {
     return count;
 }
 using price_screen::dialogBands;
+using price_screen::DialogTextCache;
 using price_screen::Image;
 using price_screen::Line;
 using price_screen::Reading;
@@ -203,7 +227,7 @@ Image captureExact(HWND hwnd, RECT rect) {
     }
     return img;
 }
-Reading read(const Image&, RECT, bool, bool readMenu, bool readAmount) {
+Reading read(const Image&, RECT, bool, bool readMenu, bool readAmount, DialogTextCache*) {
     const char* item =
         secondSlot     ? (crossbow ? "Miracle Core Makeshift Crossbow" : "Legendary Rite Irradiated Tablet")
         : rareGear     ? rareGear->title
@@ -438,7 +462,9 @@ void shotChecks() {
         std::all_of(icons[0].icon.begin(), icons[0].icon.end(),
                     [&](auto pixel) { return pixel == icons[0].icon.front(); }))
         throw std::runtime_error("missing merchant cell image");
-    auto reading = price_screen::read(img, RECT{920, 504, 1640, 936}, false, false);
+    const RECT dialog{920, 504, 1640, 936};
+    price_screen::DialogTextCache cache;
+    auto reading = price_screen::read(img, dialog, false, false, true, &cache);
     RECT visibleButton{1402, 840, 1581, 885};
     const auto& label = reading.buttonSample;
     RECT sampleRect{label.x, label.y, label.x + label.w, label.y + label.h};
@@ -452,7 +478,23 @@ void shotChecks() {
     if (currency != "Divine Orb" || merchant::fieldAmount(reading.amount) != 3333)
         throw std::runtime_error("price screenshot: " + reading.item + "/" + reading.amount + "/" +
                                  reading.currency + "/" + reading.button + "/" + reading.error);
-    auto menuReading = price_screen::read(img, RECT{920, 504, 1640, 936}, false, true);
+    if (std::getenv("MR_BENCHMARK")) {
+        for (auto* reuse : {static_cast<price_screen::DialogTextCache*>(nullptr), &cache}) {
+            const auto start = std::chrono::steady_clock::now();
+            for (int i = 0; i < 8; ++i) {
+                const auto check = price_screen::read(img, dialog, false, false, true, reuse);
+                if (check.item != reading.item || check.currency != reading.currency ||
+                    check.button != reading.button || check.amount != reading.amount ||
+                    !price_screen::sameLabel(reading.buttonSample, check.buttonSample))
+                    throw std::runtime_error("repeated price dialog read changed");
+            }
+            std::printf("8 repeated dialog reads (%s): %lld ms\n", reuse ? "cached" : "uncached",
+                        std::chrono::duration_cast<std::chrono::milliseconds>(
+                            std::chrono::steady_clock::now() - start)
+                            .count());
+        }
+    }
+    auto menuReading = price_screen::read(img, dialog, false, true, false, &cache);
     for (const char* currencyName : {"Exalted Orb", "Chaos Orb"}) {
         if (std::none_of(menuReading.options.begin(), menuReading.options.end(),
                          [&](const auto& opt) { return price_screen::equalText(opt.text, currencyName); }))
@@ -470,13 +512,20 @@ void shotChecks() {
         std::ifstream discount(discountPath, std::ios::binary);
         if (!discount.read(reinterpret_cast<char*>(img.bgra.data()), img.bgra.size()))
             throw std::runtime_error("missing discount screenshot");
-        reading = price_screen::read(img, RECT{920, 504, 1640, 936}, false, false);
+        reading = price_screen::read(img, dialog, false, false, true, &cache);
         lot.name = "Split Personality";
         lot.base = "Ruby";
         if (merchant::dialogCurrency(lot, reading, false) != "Orb of Alchemy" || reading.amount != "3232")
             throw std::runtime_error("discount screenshot: " + reading.item + "/" + reading.currency + "/" +
                                      reading.amount);
     }
+    for (long y = dialog.top; y < dialog.bottom; ++y)
+        std::fill_n(img.bgra.begin() + 4ull * (y * img.w + dialog.left), 4 * (dialog.right - dialog.left),
+                    static_cast<unsigned char>(0));
+    const auto blank = price_screen::read(img, dialog, false, false, true, &cache);
+    if (!blank.error.empty() || !blank.button.empty() || !blank.currency.empty() || !blank.item.empty() ||
+        !blank.amount.empty() || !blank.buttonSample.bgra.empty())
+        throw std::runtime_error("OCR reused a label after the dialog disappeared");
     img = {};
 }
 void shopChecks() {
@@ -1338,7 +1387,7 @@ void shopChecks() {
     auto* activity = ImGui::FindWindowByName("###MerchantActivity");
     if (window->Active || !activity || !activity->Active || fixture::capturesInput)
         throw std::runtime_error("listing overlay intercepted the price dialog");
-    if (fixture::fieldCopies != 1 || !fixture::popup)
+    if (fixture::fieldCopies != 2 || !fixture::popup)
         throw std::runtime_error("full amount or delayed listing not checked");
     until([] { return fixture::copies == 4 && !fixture::popup; },
           "posted price was not copied for verification");
@@ -1875,6 +1924,7 @@ void shopChecks() {
     setDiscount("10");
     fixture::listed = 300;
     fixture::emptyAmountOcr = true;
+    fixture::missNextFieldCopy = true;
     scan();
     until(
         [&] {
@@ -2119,6 +2169,7 @@ void shopChecks() {
         throw std::runtime_error("repriced the locked item or copied a description in live mode");
     merchant::lockInDialog = false;
     fixture::recreateAfterListing = true;
+    const auto nativeStart = std::chrono::steady_clock::now();
     const auto oldAddress = fixture::beltAddress;
     ImGui::ActivateItemByID(groupCheck(true));
     frame();
@@ -2130,11 +2181,44 @@ void shopChecks() {
                    overlayText().find("Подтверждено 1 из 1") != std::string::npos;
         },
         "recreated native listing did not confirm from its new address");
+    std::printf("Native listing: %lld ms\n", std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                 std::chrono::steady_clock::now() - nativeStart)
+                                                 .count());
     if (fixture::copies != copiesBeforeListings)
         throw std::runtime_error("native verification copied a hovered item");
+    fixture::tabletPrice = 200;
+    fixture::tabletCurrency = "Divine Orb";
+    until([&] { return overlayText().find("200 Божественная сфера") != std::string::npos; },
+          "missing 200 Divine tablet before editing");
+    const auto clicksBeforeCaret = fixture::listClicks;
+    fixture::lostTabletSelections = 1;
+    ImGui::ActivateItemByID(groupCheck(false));
+    frame();
+    ImGui::ActivateItemByID(ImHashStr("Снизить цену выбранных", 0, controls->ID));
+    until([&] { return fixture::tabletPrice == 180 && !fixture::popup &&
+                       overlayText().find("Подтверждено 1 из 1") != std::string::npos; },
+          "200 Divine tablet stalled with the caret inside the amount");
+    if (fixture::lostTabletSelections || fixture::tabletCurrency != "Divine Orb" ||
+        fixture::listClicks != clicksBeforeCaret + 1)
+        throw std::runtime_error("the 200 Divine caret retry did not confirm exactly once");
+    const auto clicksBeforeFailedEdit = fixture::listClicks;
+    fixture::lostTabletSelections = 2;
+    ImGui::ActivateItemByID(groupCheck(false));
+    frame();
+    ImGui::ActivateItemByID(ImHashStr("Снизить цену выбранных", 0, controls->ID));
+    until(
+        [&] {
+            return !fixture::popup &&
+                   overlayText().find("введённая сумма не подтверждена") != std::string::npos;
+        },
+        "persistent field selection failure did not finish");
+    if (fixture::lostTabletSelections || fixture::tabletPrice != 180 ||
+        fixture::listClicks != clicksBeforeFailedEdit)
+        throw std::runtime_error("posted an amount inserted at the caret");
     fixture::shop = false;
     until([&] { return !window->Active; }, "close before reopening a full page");
     merchant::fullNativeTab = true;
+    fixture::tabletCurrency = "Orb of Alchemy";
     fixture::crossbow = false;
     fixture::shop = true;
     until(
@@ -2144,6 +2228,18 @@ void shopChecks() {
             return lots && lots->CurrentRow == 132 && text.find("180 Сфера алхимии") != text.npos;
         },
         "reopening a full shop did not render all 130 priced rows");
+    if (std::getenv("MR_BENCHMARK")) {
+        const auto framesStart = std::chrono::steady_clock::now();
+        for (int i = 0; i < 120; ++i) {
+            ImGui::NewFrame();
+            overlay.frame(c);
+            ImGui::Render();
+        }
+        std::printf("130 listings, 120 frames: %lld us\n",
+                    std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() -
+                                                                          framesStart)
+                        .count());
+    }
     fixture::nativeAmulet = true;
     fixture::amuletDialogTitle = "Solar Amulet";
     fixture::beltCurrency = "Divine Orb";

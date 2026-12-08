@@ -402,7 +402,7 @@ bool ShopController::drawLots(int floor, const Rect& cells, const ImGuiViewport*
                 showCard(row);
                 ImGui::TableSetColumnIndex(2);
                 if (row.current.amount)
-                    ImGui::TextWrapped("%s", priceMessage(row.current).get(russian).c_str());
+                    ImGui::TextWrapped("%s", priceLabel(row.current, russian).c_str());
                 if (row.isLocked()) {
                     ImGui::PushStyleColor(ImGuiCol_Text, theme.Warning);
                     ImGui::TextWrapped("%s", lockLabel(row.lock, russian));
@@ -432,7 +432,7 @@ bool ShopController::drawLots(int floor, const Rect& cells, const ImGuiViewport*
                 if (row.checked && target) {
                     ImGui::PushStyleColor(ImGuiCol_Text, theme.Success);
                     ImGui::TextWrapped("%s%s", compact ? tr(russian, "New · ", "Новая · ") : "",
-                                       priceMessage(*target).get(russian).c_str());
+                                       priceLabel(*target, russian).c_str());
                     ImGui::PopStyleColor();
                 } else if (row.checked && !discountIssue.empty())
                     ImGui::TextWrapped("%s", discountIssue.get(russian).c_str());
@@ -440,7 +440,7 @@ bool ShopController::drawLots(int floor, const Rect& cells, const ImGuiViewport*
                     ImGui::TextWrapped("%s", missingExchangeRate().get(russian).c_str());
                 else if (showSuggestion) {
                     ImGui::TextWrapped(tr(russian, "Suggested: %s", "Рекомендация: %s"),
-                                       priceMessage(*advice->target).get(russian).c_str());
+                                       priceLabel(*advice->target, russian).c_str());
                     ImGui::BeginDisabled(scanning || !fresh || row.isLocked() || !advice->canLower ||
                                          !row.readIssue.empty());
                     if (ImGui::SmallButton(tr(russian, "List item###suggested", "Выставить###suggested"))) {

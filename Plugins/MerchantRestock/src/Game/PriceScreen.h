@@ -19,6 +19,16 @@ struct Reading {
     POINT buttonCenter{};
     Image buttonSample;
 };
+struct OcrField {
+    int x{}, y{}, width{}, height{};
+    std::vector<unsigned char> pixels;
+    std::vector<Line> lines;
+};
+struct DialogTextCache {
+    RECT dialog{};
+    bool russian{};
+    OcrField item, currency, button;
+};
 struct DialogBands {
     RECT heading, footer;
 };
@@ -32,6 +42,7 @@ Image capture(HWND game, RECT dialog);
 Image captureExact(HWND game, RECT region);
 bool sameLabel(const Image& expected, const Image& current);
 
-Reading read(const Image& image, RECT dialog, bool russian, bool menu, bool readAmount = true);
+Reading read(const Image& image, RECT dialog, bool russian, bool menu, bool readAmount = true,
+             DialogTextCache* cache = nullptr);
 bool equalText(const std::string& left, const std::string& right);
 }

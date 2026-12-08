@@ -27,7 +27,8 @@ static std::vector<Node> find(const Ui& ui, const char* s, int limit = 32) {
 }
 static std::vector<Node> ancestors(const Ui& ui, Node n) {
     std::vector<Node> a;
-    for (int i = 0; n && i < 40 && n != ui.GetGameUiRoot() && n != ui.GetUiRoot(); ++i) {
+    const auto gameRoot = ui.GetGameUiRoot(), uiRoot = ui.GetUiRoot();
+    for (int i = 0; n && i < 40 && n != gameRoot && n != uiRoot; ++i) {
         auto v = ui.Read(n);
         if (!v.Valid || !v.IsVisible)
             return {};
@@ -45,14 +46,14 @@ std::optional<Panel> seller(const PluginSDK::Context& c) {
         return {};
     const auto& ui = c.Ui;
     for (bool ru : {false, true}) {
-        auto tt = find(ui, ru ? "Торговля" : "Merchant"), shops = find(ui, ru ? "Лавка" : "Shop");
-
-        if (tt.size() != 1)
+        const auto titles = find(ui, ru ? "Торговля" : "Merchant");
+        if (titles.size() != 1)
             continue;
-        for (auto shop : shops) {
+        const auto parents = ancestors(ui, titles.front());
+        for (auto shop : find(ui, ru ? "Лавка" : "Shop")) {
             auto sh = bounds(ui, shop);
             auto a = ancestors(ui, shop);
-            for (auto n : ancestors(ui, tt[0])) {
+            for (auto n : parents) {
                 if (std::find(a.begin(), a.end(), n) == a.end())
                     continue;
                 auto b = bounds(ui, n);
@@ -118,13 +119,15 @@ static bool fits(const PluginSDK::Inventory& inv, const Panel& p, bool nativeTab
            g.GridScreenX + w <= p.rect.x + p.rect.w + 3 && g.GridScreenY >= p.headerEnd &&
            g.GridScreenY <= p.headerEnd + p.rect.w * .23f && g.GridScreenY + w <= p.rect.y + p.rect.h + 3;
 }
-void Scanner::request(const PluginSDK::Context& c, std::optional<int> listingTab) {
+void Scanner::request(const PluginSDK::Context& c, std::optional<int> listingTab, bool repricing) {
     before.clear();
     emptySource = 0;
     waitingForCount.reset();
-    if (area != c.Game.GetAreaChangeCounter())
-        nextMerchantScan = {};
-    area = c.Game.GetAreaChangeCounter();
+    const auto currentArea = c.Game.GetAreaChangeCounter();
+    if (area != currentArea)
+        lastMerchantScan = {};
+    area = currentArea;
+    merchantScanInterval = std::chrono::milliseconds(repricing ? 250 : 350);
     fullRequested = false;
     const auto name = c.Inventory.GetName(PSDK_INVENTORY_ID_MERCHANT_TAB_FIRST);
     merchantTabs = c.Inventory.HasItemListing() || (name && std::string_view{name} == "MerchantTab");
@@ -146,9 +149,10 @@ void Scanner::request(const PluginSDK::Context& c, std::optional<int> listingTab
 }
 void Scanner::scanMerchantTabs(const PluginSDK::Context& c) {
     const auto now = std::chrono::steady_clock::now();
-    if (now >= nextMerchantScan) {
+    if (lastMerchantScan == std::chrono::steady_clock::time_point{} ||
+        now - lastMerchantScan >= merchantScanInterval) {
         c.Inventory.ScanMerchantTabs();
-        nextMerchantScan = now + std::chrono::milliseconds(350);
+        lastMerchantScan = now;
     }
 }
 struct ItemPreview {

@@ -103,8 +103,8 @@ static Image labelSample(const Image& image, POINT center, RECT footer) {
     return out;
 }
 
-static std::vector<Line> lines(const OcrEngine& engine, const Image& img, RECT d, double l, double t,
-                               double r, double b, bool digits = false) {
+static std::vector<Line> lines(const auto& getEngine, const Image& img, RECT d, double l, double t, double r,
+                               double b, bool digits = false, OcrField* cache = nullptr) {
     const int dw = d.right - d.left, dh = d.bottom - d.top;
     const int x = std::max<int>(img.x, d.left + std::lround(l * dw)),
               y = std::max<int>(img.y, d.top + std::lround(t * dh));
@@ -166,9 +166,12 @@ static std::vector<Line> lines(const OcrEngine& engine, const Image& img, RECT d
         w = newW;
         h = 2 * pad + glyphH;
     }
+    if (cache && cache->x == x && cache->y == y && cache->width == w && cache->height == h &&
+        cache->pixels == pixels)
+        return cache->lines;
     const auto buf = winrt::Windows::Security::Cryptography::CryptographicBuffer::CreateFromByteArray(pixels);
     auto bitmap = SoftwareBitmap::CreateCopyFromBuffer(buf, BitmapPixelFormat::Gray8, w, h);
-    const auto result = engine.RecognizeAsync(bitmap).get();
+    const auto result = getEngine().RecognizeAsync(bitmap).get();
     if (digits) {
         std::wstring digitsText(result.Text());
         std::erase_if(digitsText,
@@ -189,9 +192,12 @@ static std::vector<Line> lines(const OcrEngine& engine, const Image& img, RECT d
                        {LONG(x + ((first.X + last.X + last.Width) / 2 - pad) / scale),
                         LONG(y + (first.Y + first.Height / 2 - pad) / scale)}});
     }
+    if (cache && !out.empty())
+        *cache = {x, y, w, h, std::move(pixels), out};
     return out;
 }
-Reading read(const Image& image, RECT dialog, bool russian, bool menu, bool readAmount) {
+Reading read(const Image& image, RECT dialog, bool russian, bool menu, bool readAmount,
+             DialogTextCache* cache) {
     Reading out;
     try {
         winrt::init_apartment(winrt::apartment_type::multi_threaded);
@@ -200,29 +206,39 @@ Reading read(const Image& image, RECT dialog, bool russian, bool menu, bool read
                 winrt::uninit_apartment();
             }
         } apartment;
-        const winrt::Windows::Globalization::Language lang(russian ? L"ru-RU" : L"en-US");
-        auto engine = OcrEngine::TryCreateFromLanguage(lang);
-        if (!engine)
-            engine = OcrEngine::TryCreateFromUserProfileLanguages();
-        if (!engine)
-            throw std::runtime_error("Недоступен компонент распознавания текста Windows.");
+        OcrEngine engine{nullptr};
+        const auto getEngine = [&]() -> const OcrEngine& {
+            if (!engine) {
+                const winrt::Windows::Globalization::Language lang(russian ? L"ru-RU" : L"en-US");
+                engine = OcrEngine::TryCreateFromLanguage(lang);
+                if (!engine)
+                    engine = OcrEngine::TryCreateFromUserProfileLanguages();
+                if (!engine)
+                    throw std::runtime_error("Недоступен компонент распознавания текста Windows.");
+            }
+            return engine;
+        };
         if (image.bgra.empty())
             throw std::runtime_error("Не удалось прочитать изображение окна игры.");
+        if (cache && (!EqualRect(&dialog, &cache->dialog) || cache->russian != russian))
+            *cache = {dialog, russian};
         const auto bands = dialogBands(dialog);
-        auto field = [&](RECT region, double l, double t, double r, double b, bool digits = false) {
+        auto field = [&](RECT region, double l, double t, double r, double b, bool digits,
+                         OcrField* cachedField) {
             std::string s;
-            for (const auto& line : lines(engine, image, region, l, t, r, b, digits)) {
+            for (const auto& line : lines(getEngine, image, region, l, t, r, b, digits, cachedField)) {
                 if (!s.empty())
                     s += ' ';
                 s += line.text;
             }
             return s;
         };
-        out.item = field(bands.heading, .075, .37, .925, .515);
+        out.item = field(bands.heading, .075, .37, .925, .515, false, cache ? &cache->item : nullptr);
         if (readAmount)
-            out.amount = field(bands.footer, .086, .796, .167, .862, true);
-        out.currency = field(bands.footer, .242, .783, .596, .872);
-        const auto button = lines(engine, image, bands.footer, .699, .795, .905, .866);
+            out.amount = field(bands.footer, .086, .796, .167, .862, true, nullptr);
+        out.currency = field(bands.footer, .242, .783, .596, .872, false, cache ? &cache->currency : nullptr);
+        const auto button = lines(getEngine, image, bands.footer, .699, .795, .905, .866, false,
+                                  cache ? &cache->button : nullptr);
         for (const auto& line : button) {
             if (!out.button.empty())
                 out.button += ' ';
@@ -233,7 +249,7 @@ Reading read(const Image& image, RECT dialog, bool russian, bool menu, bool read
             out.buttonSample = labelSample(image, out.buttonCenter, bands.footer);
         }
         if (menu) {
-            out.options = lines(engine, image, bands.footer, .242, .881, .642, 1.94);
+            out.options = lines(getEngine, image, bands.footer, .242, .881, .642, 1.94);
             for (auto& option : out.options)
                 option.sample = labelSample(image, option.center, bands.footer);
         }

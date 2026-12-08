@@ -57,7 +57,8 @@ class Scanner {
     int emptySource{};
     uint64_t emptyStamp{};
     std::optional<size_t> waitingForCount;
-    std::chrono::steady_clock::time_point nextMerchantScan{};
+    std::chrono::steady_clock::time_point lastMerchantScan{};
+    std::chrono::milliseconds merchantScanInterval{350};
     void scanMerchantTabs(const PluginSDK::Context&);
     std::optional<Frame> readPublished(const PluginSDK::Context&, const Panel&, bool russian,
                                        std::optional<int> slot);
@@ -68,7 +69,7 @@ class Scanner {
     std::optional<size_t> waitingForItems() const {
         return waitingForCount;
     }
-    void request(const PluginSDK::Context&, std::optional<int> listingTab = {});
+    void request(const PluginSDK::Context&, std::optional<int> listingTab = {}, bool repricing = false);
     std::optional<Frame> read(const PluginSDK::Context&, const Panel&, bool russian = false,
                               std::optional<int> slot = {});
 };

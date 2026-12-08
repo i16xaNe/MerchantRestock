@@ -10,6 +10,7 @@
 #include <chrono>
 #include <deque>
 #include <future>
+#include <memory>
 
 struct ImGuiViewport;
 
@@ -41,10 +42,13 @@ private:
         readingMenu,
         settlingCurrency,
         checkingCurrency,
+        selectingAmount,
+        selectingOriginal,
         enteringAmount,
         settlingAmount,
         readingAmount,
         copyingOriginal,
+        copyingField,
         checkingOriginal,
         checkingField,
         confirming,
@@ -102,7 +106,7 @@ private:
     ShopRow* rowFor(const market::Lot&);
 
     void advancePriceDialog(const PluginSDK::Context&, ShopRow&, Moment);
-    void focusAmount(const PluginSDK::Context&, Step afterFocus = Step::enteringAmount);
+    void focusAmount(const PluginSDK::Context&, Step afterFocus = Step::selectingAmount);
     void chooseCurrencyOrAmount(const PluginSDK::Context&);
     void cancelLot(const PluginSDK::Context&, const Message& reason, bool markRow = true);
     void sample(const PluginSDK::Context&, Step resultStep);
@@ -152,6 +156,7 @@ private:
 
     std::deque<Job> jobs;
     std::optional<Job> current;
+    std::shared_ptr<price_screen::DialogTextCache> dialogText;
     std::future<price_screen::Reading> reading;
     price_screen::Image buttonSample;
     POINT listButton{};
@@ -164,7 +169,7 @@ private:
     bool liveListings{}, emptyTabConfirmed{};
     Moment verifyBy{};
     bool hideDuringScan{}, yieldingInput{}, listingDismissed{};
-    bool retriedCopy{}, retriedDialog{}, retriedOpen{}, retriedEdit{}, retriedSnapshot{};
+    bool retriedCopy{}, retriedDialog{}, retriedOpen{}, retriedOriginal{}, retriedEdit{}, retriedSnapshot{};
     Moment focusDeadline{}, nextFocusAttempt{};
     DWORD clipboardBefore{};
     int detailRetries{};
@@ -173,6 +178,7 @@ private:
     std::vector<Message> report;
     POINT savedCursor{}, aim{};
     Moment panelMissingSince{}, probeAt{}, previewAt{}, readAt{}, expires{}, next{}, lastMove{};
+    std::chrono::milliseconds readInterval{75};
     Moment shopPopupProbeAt{};
     bool shopPopupOpen{};
     POINT lastMouse{};

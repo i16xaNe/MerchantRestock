@@ -1,12 +1,13 @@
 #pragma once
 #include <windows.h>
-#include <optional>
 
 namespace merchant::shop_input {
 bool pressed(int key);
 bool controlsBusy();
 bool move(HWND game, POINT position);
 bool click(HWND game, POINT position, bool right);
-bool sendAmountKeys(std::optional<int> amount);
+bool selectAmount(HWND game);
+bool copySelection(HWND game);
+bool typeAmount(HWND game, int amount);
 bool dismissPriceDialog(HWND game);
 }

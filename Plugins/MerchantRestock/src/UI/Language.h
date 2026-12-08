@@ -52,9 +52,13 @@ inline std::string currencyName(const std::string& name, bool russian) {
     }
     return name;
 }
+inline std::string priceLabel(const market::Price& p, bool russian) {
+    if (!russian)
+        return market::show(p);
+    return p.amount ? market::amountText(p.amount) + " " + currencyName(p.currency, true) : "—";
+}
 inline Message priceMessage(const market::Price& p) {
-    return {market::show(p),
-            p.amount ? market::amountText(p.amount) + " " + currencyName(p.currency, true) : "—"};
+    return {priceLabel(p, false), priceLabel(p, true)};
 }
 inline std::string quoteLabel(std::string quote, bool russian) {
     if (russian)
