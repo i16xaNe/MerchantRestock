@@ -1,6 +1,6 @@
 # Merchant Restock
 
-**Version 1.0.6** · Windows x64 · POE2Fixer
+**Version 1.0.7** · Windows x64 · POE2Fixer
 
 Merchant Restock shows the items in your active shop tab at Ange and lets you lower their asking prices in a batch. For uniques, you can also use the market price from the source and league selected in Fixer.
 

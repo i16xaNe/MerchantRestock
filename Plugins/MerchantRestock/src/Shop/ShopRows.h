@@ -38,7 +38,8 @@ struct ShopRow {
 };
 bool sameSlot(const market::Lot&, const market::Lot&);
 std::vector<ShopRow> refreshRows(std::vector<ShopRow>, const Frame&);
-std::optional<POINT> listingClickPoint(const Frame&, const market::Lot&, Rect panel, bool firstCell);
+bool mayHaveSockets(const market::Lot&);
+std::optional<POINT> listingClickPoint(const Frame&, const market::Lot&, Rect panel, bool retry);
 std::string spacedName(const std::string& name);
 std::string fullName(const market::Lot& lot);
 void loadIcons(HWND, const Frame&, std::vector<ShopRow>&, bool updateArt = true, int lockSlot = -1,

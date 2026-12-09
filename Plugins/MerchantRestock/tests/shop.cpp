@@ -52,9 +52,25 @@ POINT pointer{10, 500};
 bool shop = true, popup = false, wrong = false, secondSlot = false;
 int listed = 323232, field = 0, opens = 0, edits = 0, copies = 0, fieldCopies = 0;
 int listClicks = 0, closePolls = 0, tabletPrice = 300;
+bool closingWithoutBounds = false;
 bool ignoreListing = false, allowTablet = false, menu = false, lockedFirst = false;
 bool hideListButton{};
 constexpr POINT listButton{751, 678};
+constexpr RECT desktop{-1600, -900, 2000, 1300};
+static int desktopMetric(int metric) {
+    switch (metric) {
+    case SM_XVIRTUALSCREEN:
+        return desktop.left;
+    case SM_YVIRTUALSCREEN:
+        return desktop.top;
+    case SM_CXVIRTUALSCREEN:
+        return desktop.right - desktop.left;
+    case SM_CYVIRTUALSCREEN:
+        return desktop.bottom - desktop.top;
+    default:
+        throw std::runtime_error("unexpected screen metric");
+    }
+}
 std::string tabletCurrency = "Chaos Orb", fieldCurrency;
 DWORD sequence = 8;
 bool staleCopy = false, omitPrice = false, wrongFirstCopy = false, unidentifiedFirst = false;
@@ -62,6 +78,18 @@ std::string copiedText;
 uint64_t stamp = 1;
 int keys(UINT count, INPUT* events, int) {
     auto first = events[0];
+    if (first.type == INPUT_MOUSE) {
+        constexpr DWORD moveFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK |
+                                    MOUSEEVENTF_MOVE_NOCOALESCE;
+        if (count != 3 || first.mi.dwFlags != moveFlags ||
+            events[1].type != INPUT_MOUSE || events[2].type != INPUT_MOUSE ||
+            !((events[1].mi.dwFlags == MOUSEEVENTF_LEFTDOWN && events[2].mi.dwFlags == MOUSEEVENTF_LEFTUP) ||
+              (events[1].mi.dwFlags == MOUSEEVENTF_RIGHTDOWN && events[2].mi.dwFlags == MOUSEEVENTF_RIGHTUP)))
+            throw std::runtime_error("mouse move and button events must be sent in order in one call");
+        pointer = {desktop.left + first.mi.dx * (desktop.right - desktop.left) / 65536,
+                   desktop.top + first.mi.dy * (desktop.bottom - desktop.top) / 65536};
+        first = events[1];
+    }
     if (first.type == INPUT_MOUSE && first.mi.dwFlags == MOUSEEVENTF_RIGHTDOWN) {
         if (popup || pointer.x < 15 || pointer.x >= (crossbow ? 165 : 115) || pointer.y < 160 ||
             pointer.y >= (crossbow ? 310 : 210))
@@ -105,7 +133,7 @@ int keys(UINT count, INPUT* events, int) {
                 throw std::runtime_error("duplicate listing click");
             ++listClicks;
             if (!ignoreListing || secondSlot)
-                closePolls = 3;
+                closePolls = closingWithoutBounds ? 7 : 3;
         }
     } else if (first.type == INPUT_KEYBOARD && first.ki.wVk == VK_ESCAPE) {
         popup = false;
@@ -326,6 +354,8 @@ static std::optional<std::pair<RECT, bool>> fixtureDialog(const PluginSDK::Conte
     }
     if (!fixture::popup)
         return {};
+    if (fixture::closingWithoutBounds && fixture::closePolls)
+        return {};
     if (fixture::crossbow)
         return priceDialog(c);
     return std::pair{RECT{240, 350, 920, 750}, false};
@@ -348,7 +378,13 @@ static std::optional<std::pair<RECT, bool>> fixtureDialog(const PluginSDK::Conte
 #define GetClientRect(h, p) SetRect((p), 0, 0, 1800, 1200)
 #define SendInput fixture::keys
 #include "Shop/ShopRows.cpp"
+#define GetClipCursor(p) (*(p) = fixture::desktop, TRUE)
+#define GetSystemMetrics fixture::desktopMetric
+#define MonitorFromPoint(p, flags) PtInRect(&fixture::desktop, (p))
 #include "Game/ShopInput.cpp"
+#undef MonitorFromPoint
+#undef GetSystemMetrics
+#undef GetClipCursor
 #include "Shop/ShopController.cpp"
 #include "Shop/RepricingQueue.cpp"
 #include "Shop/PriceDialog.cpp"
@@ -787,6 +823,16 @@ void shopChecks() {
     edge.itemRects[118] = {470, 470, 50, 50};
     if (points.size() < 2 || merchant::listingClickPoint(edge, edge.lots[0], panelClip, false))
         throw std::runtime_error("clicks did not vary or accepted a neighbour");
+    edge.itemRects[118] = {520, 470, 110, 150};
+    auto& armour = edge.lots.front();
+    armour.category = "Armours";
+    const merchant::Rect topStrip{520, 470, 50, 17.5f};
+    const auto first = merchant::listingClickPoint(edge, armour, panelClip, false);
+    const auto retry = merchant::listingClickPoint(edge, armour, panelClip, true);
+    if (!first || !retry || !topStrip.contains(float(first->x), float(first->y)) ||
+        !topStrip.contains(float(retry->x), float(retry->y)) || first->x >= retry->x ||
+        merchant::listingClickPoint(edge, armour, {520, 490, 50, 50}, false))
+        throw std::runtime_error("armour click entered the socket area or did not change corners on retry");
     auto located = merchant::refreshRows({}, geometry);
     if (located.front().hoverPoint.x != 43 || located.front().hoverPoint.y != 42)
         throw std::runtime_error("SDK item bounds ignored");
@@ -973,7 +1019,8 @@ void shopChecks() {
             output[0] = 404;
             return 1;
         }
-        if (!fixture::popup || !visible || limit < 1 || std::string_view(text) != "Set Item Price")
+        if (!fixture::popup || !visible || limit < 1 || std::string_view(text) != "Set Item Price" ||
+            (fixture::closingWithoutBounds && fixture::closePolls == 6))
             return 0;
         output[0] = 42;
         return 1;
@@ -1532,6 +1579,7 @@ void shopChecks() {
     until([&] { return overlayText().find("Новая цена лота проверена.") != std::string::npos; },
           "last single-lot verification");
     fixture::recreateAfterListing = true;
+    fixture::closingWithoutBounds = true;
     const int batchClicks = fixture::listClicks;
     const auto batchStart = std::chrono::steady_clock::now();
     auto setSlider = [&](const char* label, ImGuiID parent, const char* value) {
@@ -1571,7 +1619,8 @@ void shopChecks() {
                    fixture::tabletCurrency == "Divine Orb" &&
                    overlayText().find("Новая цена лота проверена.") != std::string::npos;
         },
-        "second selected lot after delayed verification and new address");
+        "second selected lot after missing dialog bounds, delayed verification and new address");
+    fixture::closingWithoutBounds = false;
     setDiscount("10");
     std::printf("Two verified lots: %lld ms\n",
                 (long long)std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -1740,11 +1789,12 @@ void shopChecks() {
                    overlayText().find("Подтверждено 1 из 1") != std::string::npos;
         },
         "Miracle Core: retry missed click and list 10800 to 9720");
-    const merchant::Rect bowBounds{65, 160, 100, 150}, retryCell{65, 160, 50, 50};
+    const merchant::Rect bowTopStrip{65, 160, 50, 17.5f};
     if (!fixture::readGroupedPrice ||
-        !bowBounds.contains(float(fixture::missedOpenPoint.x), float(fixture::missedOpenPoint.y)) ||
-        !retryCell.contains(float(fixture::openedCrossbowAt.x), float(fixture::openedCrossbowAt.y)))
-        throw std::runtime_error("did not verify grouped price and retry from the top left cell");
+        !bowTopStrip.contains(float(fixture::missedOpenPoint.x), float(fixture::missedOpenPoint.y)) ||
+        !bowTopStrip.contains(float(fixture::openedCrossbowAt.x), float(fixture::openedCrossbowAt.y)) ||
+        fixture::missedOpenPoint.x >= fixture::openedCrossbowAt.x)
+        throw std::runtime_error("did not verify grouped price and retry on the opposite side of the top strip");
     fixture::uiCode = "en";
     const auto englishReport = overlayText();
     if (englishReport.find("9720 Orb of Alchemy") == englishReport.npos ||

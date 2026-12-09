@@ -62,20 +62,35 @@ bool move(HWND game, POINT p) {
 }
 
 bool click(HWND game, POINT p, bool right) {
-    RECT client{};
-    POINT actual{};
-    if (!GetClientRect(game, &client) || !PtInRect(&client, p) || controlsBusy() || !move(game, p) ||
-        !GetCursorPos(&actual) || !ScreenToClient(game, &actual) || actual.x != p.x || actual.y != p.y ||
-        game != GetForegroundWindow())
+    RECT client{}, clip{};
+    if (!GetClientRect(game, &client) || !PtInRect(&client, p) || !ClientToScreen(game, &p) ||
+        !GetClipCursor(&clip) || !PtInRect(&clip, p) || !MonitorFromPoint(p, MONITOR_DEFAULTTONULL))
         return false;
-    INPUT m[2]{};
-    m[0].type = m[1].type = INPUT_MOUSE;
-    m[0].mi.dwFlags = right ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_LEFTDOWN;
-    m[1].mi.dwFlags = right ? MOUSEEVENTF_RIGHTUP : MOUSEEVENTF_LEFTUP;
-    UINT sent = SendInput(2, m, sizeof(INPUT));
-    if (sent == 1)
-        SendInput(1, &m[1], sizeof(INPUT));
-    return sent == 2;
+    const LONG x = p.x - GetSystemMetrics(SM_XVIRTUALSCREEN);
+    const LONG y = p.y - GetSystemMetrics(SM_YVIRTUALSCREEN);
+    const int width = GetSystemMetrics(SM_CXVIRTUALSCREEN), height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    constexpr int coordinateRange = 65536;
+    if (x < 0 || x >= width || y < 0 || y >= height || width > coordinateRange || height > coordinateRange)
+        return false;
+
+    // Round up to the first normalized coordinate that maps back to this pixel.
+    const auto normalize = [](LONG pixel, int extent) {
+        return static_cast<LONG>((1LL * pixel * coordinateRange + extent - 1) / extent);
+    };
+    INPUT events[3]{};
+    events[0].type = events[1].type = events[2].type = INPUT_MOUSE;
+    events[0].mi.dx = normalize(x, width);
+    events[0].mi.dy = normalize(y, height);
+    events[0].mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK |
+                           MOUSEEVENTF_MOVE_NOCOALESCE;
+    events[1].mi.dwFlags = right ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_LEFTDOWN;
+    events[2].mi.dwFlags = right ? MOUSEEVENTF_RIGHTUP : MOUSEEVENTF_LEFTUP;
+    if (controlsBusy() || game != GetForegroundWindow())
+        return false;
+    const UINT sent = SendInput(3, events, sizeof(INPUT));
+    if (sent == 2)
+        SendInput(1, &events[2], sizeof(INPUT));
+    return sent == 3;
 }
 
 bool dismissPriceDialog(HWND game) {

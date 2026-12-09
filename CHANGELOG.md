@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.7
+
+- Aim near the upper edge of weapons and armour to reduce the chance of clicking a socket. Retry at a different point along the same edge.
+- Keep the mouse move and click together and wait for the price dialog to close before processing the next listing.
+
 ## 1.0.6
 
 - Fixed price entry when the caret is between digits. The plugin checks the full amount before listing and retries once if the game misses the edit.

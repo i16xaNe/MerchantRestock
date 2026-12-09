@@ -45,10 +45,25 @@ static Rect itemBounds(const Frame& frame, const Lot& item, bool firstCell = fal
         return {};
     return firstCell ? intersect(area, {slots.x, slots.y, cw, ch}) : area;
 }
-std::optional<POINT> listingClickPoint(const Frame& frame, const Lot& item, Rect panel, bool firstCell) {
-    const auto box = intersect(itemBounds(frame, item, firstCell), panel);
+bool mayHaveSockets(const Lot& item) {
+    return item.category == "Armours" || item.category == "Weapons";
+}
+
+std::optional<POINT> listingClickPoint(const Frame& frame, const Lot& item, Rect panel, bool retry) {
+    auto box = intersect(itemBounds(frame, item, retry), panel);
     if (!(box.w >= 4 && box.h >= 4))
         return {};
+    if (mayHaveSockets(item)) {
+        const float cellWidth = frame.grid.w / frame.w, cellHeight = frame.grid.h / frame.h;
+        const float itemTop = frame.grid.y + item.y * cellHeight;
+        // Keep clear of the socket overlay even when the top of the item is clipped.
+        box = intersect(box, {box.x, itemTop, box.w, cellHeight * .35f});
+        if (box.h < 4)
+            return {};
+        const float inset = std::max(1.f, std::min(cellWidth, box.w) * .18f);
+        const float x = retry ? box.x + box.w - inset : box.x + inset;
+        return POINT{LONG(std::lround(x)), LONG(std::lround(box.y + box.h * .5f))};
+    }
     static thread_local std::mt19937 random(static_cast<unsigned>(GetTickCount64()));
     auto coordinate = [](float start, float size) {
         const auto margin = std::max(1.f, size * .18f);

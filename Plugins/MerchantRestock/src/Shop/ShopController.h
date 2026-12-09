@@ -110,6 +110,7 @@ private:
     void chooseCurrencyOrAmount(const PluginSDK::Context&);
     void cancelLot(const PluginSDK::Context&, const Message& reason, bool markRow = true);
     void sample(const PluginSDK::Context&, Step resultStep);
+    bool priceDialogClosed(const PluginSDK::Context&, bool boundsVisible, Moment);
 
     void draw(const PluginSDK::Context&, int floor);
     bool drawLots(int floor, const Rect&, const ImGuiViewport*, float sx, float sy);
@@ -167,7 +168,7 @@ private:
     bool ownsDialog{}, haveCursor{}, suspended{};
     bool overlayInput{}, mouseDown{}, keyDown{};
     bool liveListings{}, emptyTabConfirmed{};
-    Moment verifyBy{};
+    Moment verifyBy{}, dialogMissingSince{};
     bool hideDuringScan{}, yieldingInput{}, listingDismissed{};
     bool retriedCopy{}, retriedDialog{}, retriedOpen{}, retriedOriginal{}, retriedEdit{}, retriedSnapshot{};
     Moment focusDeadline{}, nextFocusAttempt{};

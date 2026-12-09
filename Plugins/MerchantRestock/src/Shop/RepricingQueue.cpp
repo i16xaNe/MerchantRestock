@@ -131,6 +131,7 @@ void ShopController::begin(const PluginSDK::Context& c, Job job, Task kind) {
     if (kind == Task::discount)
         dialogText = std::make_shared<price_screen::DialogTextCache>();
     buttonSample = {};
+    dialogMissingSince = {};
     task = kind;
     if (kind == Task::verify)
         verifyBy = Clock::now() + 2400ms;
@@ -362,7 +363,7 @@ void ShopController::advanceQueue(const PluginSDK::Context& c, const Panel& sell
                 skip(row, Message("Skipped: listing price changed", "Пропущен: цена лота изменилась"));
                 return;
             }
-            if (priceDialog(c) || shop_input::controlsBusy()) {
+            if (priceDialogVisible(c) || shop_input::controlsBusy()) {
                 abort(Message("Close the price dialog and try again.",
                               "Закройте открытое окно цены, затем повторите."));
                 return;
@@ -413,7 +414,7 @@ void ShopController::advanceQueue(const PluginSDK::Context& c, const Panel& sell
     if (step == Step::idle) {
         if (!scanning && jobs.empty())
             return;
-        if (priceDialog(c)) {
+        if (priceDialogVisible(c)) {
             abort(
                 Message("Close the price dialog and try again.", "Закройте окно цены и повторите действие."));
             return;
@@ -469,11 +470,11 @@ void ShopController::advanceQueue(const PluginSDK::Context& c, const Panel& sell
     auto* row = rowFor(current->item);
     if (step == Step::cancelling) {
         const auto open = priceDialog(c);
-        if (!open) {
+        if (priceDialogClosed(c, open.has_value(), t)) {
             skip(markSkippedRow && row && row->address == current->address ? row : nullptr, skipReason);
             return;
         }
-        if (!sameDialog(dialog, open) || t >= expires) {
+        if ((open && !sameDialog(dialog, open)) || t >= expires) {
             abort(Message("Check the open price dialog. Queue stopped.",
                           "Проверьте оставшееся окно цены. Очередь остановлена."));
             return;
@@ -492,7 +493,7 @@ void ShopController::advanceQueue(const PluginSDK::Context& c, const Panel& sell
             return;
         }
         if (!livePanel || !livePanel->rect.contains(float(aim.x), float(aim.y)) ||
-            c.Game.GetAreaChangeCounter() != area || priceDialog(c)) {
+            c.Game.GetAreaChangeCounter() != area || priceDialogVisible(c)) {
             abort(Message("The active shop window changed.", "Активное окно лавки изменилось."));
             return;
         }
@@ -533,8 +534,10 @@ void ShopController::readCopiedListing(const PluginSDK::Context& c, ShopRow& row
     const bool waitForUpdate =
         task == Task::verify && !listingDismissed && (!copied || copied->price != current->after);
     if ((!copied || different || waitForUpdate) && !retriedCopy) {
-        aim = {LONG(grid.x + (row.lot.x + .5f) * grid.w / 12),
-               LONG(grid.y + (row.lot.y + .5f) * grid.h / 12)};
+        if (task != Task::discount || !mayHaveSockets(row.lot)) {
+            aim = {LONG(grid.x + (row.lot.x + .5f) * grid.w / 12),
+                   LONG(grid.y + (row.lot.y + .5f) * grid.h / 12)};
+        }
         if (!shop_input::move(game, aim)) {
             abort(Message("The game lost focus.", "Игра потеряла фокус."));
             return;

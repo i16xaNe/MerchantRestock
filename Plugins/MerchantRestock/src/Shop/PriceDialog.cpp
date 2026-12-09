@@ -13,26 +13,33 @@ static bool labelAt(HWND game, POINT point, const price_screen::Image& sample) {
     return PtInRect(&rect, point) && price_screen::sameLabel(sample, price_screen::captureExact(game, rect));
 }
 
+bool ShopController::priceDialogClosed(const PluginSDK::Context& c, bool boundsVisible, Moment now) {
+    if (boundsVisible || priceDialogVisible(c)) {
+        dialogMissingSince = {};
+        return false;
+    }
+    if (dialogMissingSince == Moment{})
+        dialogMissingSince = now;
+    return now - dialogMissingSince >= 100ms;
+}
+
 void ShopController::cancelLot(const PluginSDK::Context& c, const Message& reason, bool markRow) {
     const auto open = priceDialog(c);
-    if (!open) {
-        skip(markRow ? rowFor(current->item) : nullptr, reason);
-        return;
-    }
-    if (!ownsDialog || !sameDialog(dialog, open)) {
+    if (!ownsDialog || (open && !sameDialog(dialog, open))) {
         abort(
             Message("The price dialog changed. Queue stopped.", "Окно цены сменилось. Очередь остановлена."));
         return;
     }
-    if (!shop_input::dismissPriceDialog(game)) {
+    if (open && !shop_input::dismissPriceDialog(game)) {
         abort(Message("Could not close the price dialog.", "Не удалось закрыть окно цены."));
         return;
     }
     skipReason = reason;
     markSkippedRow = markRow;
+    dialogMissingSince = {};
     step = Step::cancelling;
     expires = Clock::now() + 2s;
-    next = Clock::now() + 120ms;
+    next = Clock::now() + (open ? 120ms : 30ms);
 }
 
 void ShopController::sample(const PluginSDK::Context& c, Step nextStep) {
@@ -412,6 +419,7 @@ void ShopController::advancePriceDialog(const PluginSDK::Context& c, ShopRow& ro
         }
         aim = listButton;
         step = Step::awaitingClose;
+        dialogMissingSince = {};
         expires = now + 3s;
         next = now + 30ms;
         status = Message("Confirming price ", "Подтверждаю цену ") + priceMessage(current->after) + ".";
@@ -419,14 +427,14 @@ void ShopController::advancePriceDialog(const PluginSDK::Context& c, ShopRow& ro
     }
     if (step == Step::awaitingClose || step == Step::dismissing) {
         const auto open = priceDialog(c);
-        if (open) {
-            if (!sameDialog(dialog, open)) {
+        if (!priceDialogClosed(c, open.has_value(), now)) {
+            if (open && !sameDialog(dialog, open)) {
                 abort(Message("The price dialog changed. Queue stopped.",
                               "Окно цены сменилось. Очередь остановлена."));
                 return;
             }
             if (now >= expires) {
-                if (step == Step::dismissing) {
+                if (step == Step::dismissing || !open) {
                     abort(Message("Close the remaining price dialog.", "Закройте оставшееся окно цены."));
                     return;
                 }
@@ -435,6 +443,7 @@ void ShopController::advancePriceDialog(const PluginSDK::Context& c, ShopRow& ro
                     return;
                 }
                 step = Step::dismissing;
+                dialogMissingSince = {};
                 expires = now + 2s;
             }
             next = now + 30ms;
