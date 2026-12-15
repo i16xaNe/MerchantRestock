@@ -583,13 +583,18 @@ std::optional<std::pair<RECT, bool>> priceDialog(const PluginSDK::Context& c) {
     Node root{};
     return locatePriceDialog(c, root);
 }
-std::string priceDialogItemName(const PluginSDK::Context& c, RECT panel, bool russian) {
+price_screen::Reading priceDialogText(const PluginSDK::Context& c, RECT panel, bool russian, bool menu) {
     Node root{};
     const auto dialog = locatePriceDialog(c, root);
     if (!dialog || dialog->second != russian || !EqualRect(&dialog->first, &panel))
         return {};
-    const auto band = price_screen::dialogBands(panel).heading;
-    const float h = float(band.bottom - band.top), w = float(band.right - band.left);
+
+    price_screen::Reading result;
+    const auto [heading, footer] = price_screen::dialogBands(panel);
+    const float headerHeight = float(heading.bottom - heading.top);
+    const float width = float(panel.right - panel.left), footerHeight = float(footer.bottom - footer.top);
+    const char* button = russian ? "Выставить" : "List Item";
+    int currencyLabels = 0, listButtons = 0;
     std::vector<std::pair<float, std::string>> lines;
     std::vector<Node> nodes{root};
     for (size_t i = 0; i < nodes.size(); ++i) {
@@ -597,17 +602,44 @@ std::string priceDialogItemName(const PluginSDK::Context& c, RECT panel, bool ru
         if (!c.Ui.IsVisible(node))
             continue;
         const auto rect = bounds(c.Ui, node);
-        const auto cy = rect.y + rect.h * .5f;
-        if (rect.h > 0 && rect.h < .16f * h && cy >= band.top + .37f * h && cy <= band.top + .515f * h &&
-            std::abs(rect.x + rect.w * .5f - (band.left + .5f * w)) < .12f * w) {
+        const auto cx = rect.x + rect.w * .5f, cy = rect.y + rect.h * .5f;
+        const auto x = (cx - panel.left) / width, y = (cy - footer.top) / footerHeight;
+        const bool nameRegion = std::abs(x - .5f) < .12f && cy >= heading.top + .37f * headerHeight &&
+                                cy <= heading.top + .515f * headerHeight;
+        const bool buttonRegion = x >= .69f && x <= .92f && y >= .79f && y <= .88f;
+        const bool currencyRegion = x >= .24f && x <= .61f && y >= .78f && y < .88f;
+        const bool optionRegion = menu && x >= .24f && x <= .65f && y >= .88f && y <= 1.94f;
+        if (rect.h > 0 && rect.h < .16f * headerHeight &&
+            (nameRegion || buttonRegion || currencyRegion || optionRegion)) {
             auto text = c.Ui.GetText(node);
             if (text.empty())
                 text = c.Ui.GetStringId(node);
+            text = price_screen::plainText(std::move(text));
             if (!text.empty()) {
-                if (lines.size() >= 2)
-                    return {};
-                lines.emplace_back(cy, std::move(text));
-                continue;
+                const POINT center{LONG(std::lround(cx)), LONG(std::lround(cy))};
+                if (nameRegion) {
+                    lines.emplace_back(cy, std::move(text));
+                    continue;
+                }
+                if (buttonRegion && price_screen::equalText(text, button)) {
+                    ++listButtons;
+                    result.button = std::move(text);
+                    result.buttonCenter = center;
+                    result.buttonElement = node;
+                    continue;
+                }
+                bool known = false;
+                if (currencyRegion || optionRegion)
+                    canonicalCurrency(text, &known);
+                if (known && currencyRegion) {
+                    ++currencyLabels;
+                    result.currency = std::move(text);
+                    continue;
+                }
+                if (known && optionRegion) {
+                    result.options.push_back({std::move(text), center, {}, node});
+                    continue;
+                }
             }
         }
         auto children = c.Ui.GetChildren(node);
@@ -615,14 +647,22 @@ std::string priceDialogItemName(const PluginSDK::Context& c, RECT panel, bool ru
             return {};
         nodes.insert(nodes.end(), children.begin(), children.end());
     }
-    if (lines.empty())
-        return {};
     if (lines.size() == 1)
-        return lines[0].second;
-    std::sort(lines.begin(), lines.end());
-    if (lines[1].first - lines[0].first < .012f * h)
-        return {};
-    return lines[0].second + " " + lines[1].second;
+        result.item = std::move(lines[0].second);
+    else if (lines.size() == 2) {
+        std::sort(lines.begin(), lines.end());
+        if (lines[1].first - lines[0].first >= .012f * headerHeight)
+            result.item = lines[0].second + " " + lines[1].second;
+    }
+    if (listButtons != 1) {
+        result.button.clear();
+        result.buttonElement = 0;
+    }
+    if (currencyLabels != 1)
+        result.currency.clear();
+    result.itemFromSdk = !result.item.empty();
+    result.currencyFromSdk = !result.currency.empty();
+    return result;
 }
 static bool hasCurrencyTiers(std::string_view base) {
     return base == "Chaos Orb" || base == "Exalted Orb" || base == "Regal Orb" ||
@@ -657,7 +697,11 @@ std::string canonicalCurrency(std::string s, bool* known) {
                                                              {"Сфера алхимии", "Orb of Alchemy"},
                                                              {"Сфера царей", "Regal Orb"},
                                                              {"Сфера отмены", "Orb of Annulment"},
-                                                             {"Сфера Ваал", "Vaal Orb"}};
+                                                             {"Сфера Ваал", "Vaal Orb"},
+                                                             {"Сфера превращения", "Orb of Transmutation"},
+                                                             {"Сфера усиления", "Orb of Augmentation"},
+                                                             {"Сфера удачи", "Orb of Chance"},
+                                                             {"Зеркало Каландры", "Mirror of Kalandra"}};
     if (auto it = names.find(s); it != names.end())
         return it->second;
     for (const std::string prefix : {"greater-", "perfect-"}) {
@@ -666,6 +710,14 @@ std::string canonicalCurrency(std::string s, bool* known) {
         const auto it = names.find(s.substr(prefix.size()));
         if (it != names.end() && hasCurrencyTiers(it->second))
             return (prefix == "greater-" ? "Greater " : "Perfect ") + it->second;
+    }
+    for (const auto& [prefix, tier] : {std::pair{std::string_view{"Большая сфера "}, "Greater "},
+                                      std::pair{std::string_view{"Совершенная сфера "}, "Perfect "}}) {
+        if (!s.starts_with(prefix))
+            continue;
+        const auto it = names.find("Сфера " + s.substr(prefix.size()));
+        if (it != names.end() && hasCurrencyTiers(it->second))
+            return tier + it->second;
     }
     if (known) {
         constexpr std::string_view tiers[] = {"Greater ", "Perfect "};

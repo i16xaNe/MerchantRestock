@@ -1,6 +1,6 @@
 # Merchant Restock
 
-**Version 1.0.7** · Windows x64 · POE2Fixer
+**Version 1.0.8** · Windows x64 · POE2Fixer
 
 Merchant Restock shows the items in your active shop tab at Ange and lets you lower their asking prices in a batch. For uniques, you can also use the market price from the source and league selected in Fixer.
 
@@ -11,6 +11,8 @@ Merchant Restock shows the items in your active shop tab at Ange and lets you lo
 3. Set **Discount** and click **Discount selected**. For selected uniques with a lower market suggestion, you can click **Apply suggestions** instead. Use **Exclusions** to keep specific uniques out of market suggestions.
 
 The queue works down each column, starting on the left. It checks each listing before submitting and skips items that were recently listed or secured by a buyer. Opening the game's **Sales History** hides the overlay until you close it.
+
+The plugin reads the price dialog through Fixer when its controls expose text. If the dialog falls back to Windows OCR, install the OCR language pack for the game's language. [Windows OCR language packs](https://learn.microsoft.com/windows/powertoys/text-extractor#supported-languages)
 
 ## Prices
 

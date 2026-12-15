@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.8
+
+- Fixed price dialog title matching for rare items with colour markup and accents, including Maelström Crown.
+- Read the price dialog through Fixer when its controls expose text. When Windows OCR is needed, report which language pack to install if recognition is unavailable.
+- Combine partial dialog reads from Fixer and OCR. Handle rare items whose snapshot only contains the base type and recognise more of the supported currency names in Russian.
+
 ## 1.0.7
 
 - Aim near the upper edge of weapons and armour to reduce the chance of clicking a socket. Retry at a different point along the same edge.

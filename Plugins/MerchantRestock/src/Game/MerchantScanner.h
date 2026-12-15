@@ -7,6 +7,9 @@
 #include <plugin_sdk/PluginSDK.h>
 #include <optional>
 #include <sstream>
+namespace price_screen {
+struct Reading;
+}
 namespace merchant {
 struct Rect {
     float x{}, y{}, w{}, h{};
@@ -76,7 +79,7 @@ class Scanner {
 bool sameDialog(const std::optional<std::pair<RECT, bool>>& a,
                        const std::optional<std::pair<RECT, bool>>& b);
 std::optional<std::pair<RECT, bool>> priceDialog(const PluginSDK::Context&);
-std::string priceDialogItemName(const PluginSDK::Context&, RECT panel, bool russian);
+price_screen::Reading priceDialogText(const PluginSDK::Context&, RECT panel, bool russian, bool menu = false);
 bool priceDialogVisible(const PluginSDK::Context&);
 bool salesHistoryVisible(const PluginSDK::Context&, const Panel&);
 std::string canonicalCurrency(std::string, bool* known = nullptr);

@@ -62,6 +62,24 @@ bool equalText(const std::string& a, const std::string& b) {
     return CompareStringOrdinal(left.c_str(), left.size(), right.c_str(), right.size(), TRUE) == CSTR_EQUAL;
 }
 
+std::string plainText(std::string text) {
+    for (size_t start = 0; (start = text.find("<rgb(", start)) != text.npos;) {
+        const auto open = text.find_first_not_of("0123456789, ", start + 5);
+        if (open == text.npos || text.compare(open, 3, ")>{") != 0) {
+            start += 5;
+            continue;
+        }
+        const auto close = text.find_first_of("{}", open + 3);
+        if (close == text.npos || text[close] != '}') {
+            start = open + 3;
+            continue;
+        }
+        text.erase(close, 1);
+        text.erase(start, open + 3 - start);
+    }
+    return text;
+}
+
 bool sameLabel(const Image& expected, const Image& current) {
     if (expected.w <= 0 || expected.h <= 0 || expected.x != current.x || expected.y != current.y ||
         expected.w != current.w || expected.h != current.h ||
@@ -209,12 +227,22 @@ Reading read(const Image& image, RECT dialog, bool russian, bool menu, bool read
         OcrEngine engine{nullptr};
         const auto getEngine = [&]() -> const OcrEngine& {
             if (!engine) {
+                out.ocrUnavailable = true;
                 const winrt::Windows::Globalization::Language lang(russian ? L"ru-RU" : L"en-US");
                 engine = OcrEngine::TryCreateFromLanguage(lang);
+                if (!engine) {
+                    const std::wstring_view language = russian ? L"ru" : L"en";
+                    for (const auto& installed : OcrEngine::AvailableRecognizerLanguages()) {
+                        const auto tag = installed.LanguageTag();
+                        const std::wstring_view code(tag.c_str(), tag.size());
+                        if (code.substr(0, code.find(L'-')) == language &&
+                            (engine = OcrEngine::TryCreateFromLanguage(installed)))
+                            break;
+                    }
+                }
                 if (!engine)
-                    engine = OcrEngine::TryCreateFromUserProfileLanguages();
-                if (!engine)
-                    throw std::runtime_error("Недоступен компонент распознавания текста Windows.");
+                    throw std::runtime_error("No Windows OCR engine for the game language.");
+                out.ocrUnavailable = false;
             }
             return engine;
         };

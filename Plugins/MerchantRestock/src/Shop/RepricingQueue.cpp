@@ -131,6 +131,9 @@ void ShopController::begin(const PluginSDK::Context& c, Job job, Task kind) {
     if (kind == Task::discount)
         dialogText = std::make_shared<price_screen::DialogTextCache>();
     buttonSample = {};
+    listButtonElement = 0;
+    listedDialogName.clear();
+    verifySdkCurrency = false;
     dialogMissingSince = {};
     task = kind;
     if (kind == Task::verify)

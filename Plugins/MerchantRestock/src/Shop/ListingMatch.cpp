@@ -3,11 +3,13 @@
 #include <charconv>
 #include <cmath>
 #include <sstream>
+#include <winrt/base.h>
 
 namespace merchant {
 using market::Lot;
 
 static std::string itemWords(std::string text) {
+    text = price_screen::plainText(std::move(text));
     for (const auto& [from, to] : std::initializer_list<std::pair<std::string, std::string>>{
              {"\xC2\xA0", " "}, {"\xE2\x80\xAF", " "}, {"’", "'"}, {"‘", "'"}, {"‑", "-"}}) {
         for (auto pos = text.find(from); pos != text.npos; pos = text.find(from, pos + to.size()))
@@ -39,13 +41,42 @@ static bool containsBase(const std::string& title, const std::string& base) {
     return false;
 }
 
+static std::string foldLatinAccents(std::string text) {
+    if (text.empty())
+        return text;
+    const auto title = winrt::to_hstring(text);
+    const int size = FoldStringW(MAP_COMPOSITE, title.c_str(), title.size(), nullptr, 0);
+    if (size <= 0)
+        return text;
+    std::wstring decomposed(size, L'\0'), normalized;
+    if (!FoldStringW(MAP_COMPOSITE, title.c_str(), title.size(), decomposed.data(), size))
+        return text;
+    bool latin = false;
+    for (wchar_t ch : decomposed) {
+        if (ch >= L'\u0300' && ch <= L'\u036f') {
+            if (latin)
+                continue;
+        } else {
+            latin = (ch >= L'A' && ch <= L'Z') || (ch >= L'a' && ch <= L'z');
+        }
+        normalized += ch;
+    }
+    const int composedSize = FoldStringW(MAP_PRECOMPOSED, normalized.data(), int(normalized.size()), nullptr, 0);
+    if (composedSize <= 0)
+        return text;
+    std::wstring composed(composedSize, L'\0');
+    if (!FoldStringW(MAP_PRECOMPOSED, normalized.data(), int(normalized.size()), composed.data(), composedSize))
+        return text;
+    return winrt::to_string(composed);
+}
+
 std::string dialogName(std::string text) {
     text = itemWords(std::move(text));
     for (std::string_view suffix : {" ' s ", "' s ", " 's ", "'s "}) {
         for (auto pos = text.find(suffix); pos != text.npos; pos = text.find(suffix, pos + 1))
             text.replace(pos, suffix.size(), "s ");
     }
-    return text;
+    return foldLatinAccents(std::move(text));
 }
 
 bool matchesOcrBase(const Lot& item, const std::string& title) {
@@ -74,16 +105,18 @@ std::optional<std::string> dialogCurrency(const Lot& item, const price_screen::R
                    price_screen::equalText(title, dialogName(item.name + " " + item.base)) ||
                    (ru && !item.base.empty() && !item.name.empty() &&
                     price_screen::equalText(title, dialogName(item.base + " " + item.name)));
-    if (!matches && sameItem && !unidentified)
+    if (!matches && sameItem && !unidentified && !r.itemFromSdk)
         matches = matchesOcrBase(item, title);
     if (!matches && unidentified)
         matches = price_screen::equalText(title, dialogName(sdkBase));
-    if (!matches && item.rarity == 1 && containsBase(itemWords(item.name), itemWords(sdkBase)))
+    if (!matches && item.rarity == 1 && containsBase(dialogName(item.name), dialogName(sdkBase)))
         matches = price_screen::equalText(title, dialogName(sdkBase));
-    if (!matches && sameItem && !unidentified && item.rarity == 2 && item.name == item.base &&
-        !item.base.empty() && r.item.size() > item.base.size()) {
-        const auto start = r.item.size() - item.base.size();
-        matches = r.item[start - 1] == ' ' && price_screen::equalText(r.item.substr(start), item.base);
+    if (!matches && sameItem && !unidentified && item.rarity == 2 && item.name == item.base) {
+        const auto base = dialogName(item.base);
+        if (!base.empty() && title.size() > base.size()) {
+            const auto start = title.size() - base.size();
+            matches = title[start - 1] == ' ' && price_screen::equalText(title.substr(start), base);
+        }
     }
     if (!matches)
         return {};
@@ -142,8 +175,8 @@ bool matchesCopiedLot(const Lot& lot, const Lot& copied) {
         return false;
     if (lot.rarity && lot.rarity != copied.rarity)
         return false;
-    const auto base = itemWords(lot.base), name = itemWords(lot.name);
-    const auto copiedBase = itemWords(copied.base), title = itemWords(copied.name);
+    const auto base = foldLatinAccents(itemWords(lot.base)), name = foldLatinAccents(itemWords(lot.name));
+    const auto copiedBase = foldLatinAccents(itemWords(copied.base)), title = foldLatinAccents(itemWords(copied.name));
     const bool single = price_screen::equalText(title, copiedBase);
     bool sameBase = price_screen::equalText(base, copiedBase);
     if (!sameBase && single && copied.rarity == 1)
@@ -169,6 +202,6 @@ bool matchesCopiedLot(const Lot& lot, const Lot& copied) {
     if (sameBase && unidentified && (single || hiddenTitle))
         return true;
     return price_screen::equalText(name, title) ||
-           price_screen::equalText(name, itemWords(copied.name + " " + copied.base));
+           price_screen::equalText(name, foldLatinAccents(itemWords(copied.name + " " + copied.base)));
 }
 }

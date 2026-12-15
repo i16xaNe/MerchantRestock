@@ -13,6 +13,15 @@ static bool labelAt(HWND game, POINT point, const price_screen::Image& sample) {
     return PtInRect(&rect, point) && price_screen::sameLabel(sample, price_screen::captureExact(game, rect));
 }
 
+static bool matchesCurrency(const std::string& actual, const std::string& expected, bool russian) {
+    return price_screen::equalText(canonicalCurrency(actual), expected) ||
+           (russian && price_screen::equalText(actual, currencyName(expected, true)));
+}
+
+static bool samePoint(POINT a, POINT b) {
+    return a.x == b.x && a.y == b.y;
+}
+
 bool ShopController::priceDialogClosed(const PluginSDK::Context& c, bool boundsVisible, Moment now) {
     if (boundsVisible || priceDialogVisible(c)) {
         dialogMissingSince = {};
@@ -45,16 +54,26 @@ void ShopController::cancelLot(const PluginSDK::Context& c, const Message& reaso
 void ShopController::sample(const PluginSDK::Context& c, Step nextStep) {
     const auto [rect, ru] = *dialog;
     const bool menu = nextStep == Step::readingMenu;
-    auto img = menu ? price_screen::capture(game, rect) : price_screen::captureExact(game, rect);
-    if (img.bgra.empty()) {
-        cancelLot(c, Message("Skipped: unable to read the price dialog", "Пропущен: окно цены не читается"));
-        return;
+    auto sdk = priceDialogText(c, rect, ru, menu);
+    if (!sdk.item.empty() && sdk.buttonElement && !sdk.currency.empty() &&
+        (!menu || std::any_of(sdk.options.begin(), sdk.options.end(), [&](const auto& option) {
+            return matchesCurrency(option.text, current->after.currency, ru);
+        }))) {
+        std::promise<price_screen::Reading> ready;
+        reading = ready.get_future();
+        ready.set_value(std::move(sdk));
+    } else {
+        auto img = menu ? price_screen::capture(game, rect) : price_screen::captureExact(game, rect);
+        if (img.bgra.empty()) {
+            cancelLot(c, Message("Skipped: unable to read the price dialog", "Пропущен: окно цены не читается"));
+            return;
+        }
+        const bool readAmount = nextStep == Step::reading;
+        reading = std::async(std::launch::async,
+                             [img = std::move(img), rect, ru, menu, readAmount, cache = dialogText] {
+                                 return price_screen::read(img, rect, ru, menu, readAmount, cache.get());
+                             });
     }
-    const bool readAmount = nextStep == Step::reading;
-    reading = std::async(std::launch::async,
-                         [img = std::move(img), rect, ru, menu, readAmount, cache = dialogText] {
-                             return price_screen::read(img, rect, ru, menu, readAmount, cache.get());
-                         });
     step = nextStep;
     next = Clock::now();
     expires = next + 4s;
@@ -199,6 +218,25 @@ void ShopController::advancePriceDialog(const PluginSDK::Context& c, ShopRow& ro
             return;
         }
         auto result = reading.get();
+        const auto [rect, ru] = *dialog;
+        const bool menu = step == Step::readingMenu;
+        price_screen::Reading sdk;
+        if (!result.buttonElement && result.error.empty()) {
+            sdk = priceDialogText(c, rect, ru, menu);
+            if (sdk.currencyFromSdk) {
+                result.currency = std::move(sdk.currency);
+                result.currencyFromSdk = true;
+            }
+            if (sdk.buttonElement && !price_screen::equalText(result.button, ru ? "Выставить" : "List Item")) {
+                result.buttonElement = sdk.buttonElement;
+                result.buttonCenter = sdk.buttonCenter;
+                result.button = std::move(sdk.button);
+            }
+            if (menu && std::any_of(sdk.options.begin(), sdk.options.end(), [&](const auto& option) {
+                    return matchesCurrency(option.text, current->after.currency, ru);
+                }))
+                result.options = std::move(sdk.options);
+        }
         Lot expected;
         expected.name =
             liveListings ? (row.cardRarity == 1 ? row.displayName : row.lot.name) : row.copiedName;
@@ -206,38 +244,28 @@ void ShopController::advancePriceDialog(const PluginSDK::Context& c, ShopRow& ro
         expected.rarity = row.cardRarity;
         const bool sameItem = row.address && row.address == current->address;
         const bool unidentified = row.unidentified && sameItem;
-        auto readCurrency = [&](bool allowOcrMatch) {
-            auto currency = dialogCurrency(expected, result, dialog->second, row.lot.base, unidentified,
-                                           allowOcrMatch && sameItem);
+        auto readCurrency = [&] {
+            auto currency = dialogCurrency(expected, result, ru, row.lot.base, unidentified, sameItem);
             if (currency || (expected.name != expected.base && expected.name != "Unidentified" &&
                              expected.name != "Неопознано"))
                 return currency;
             Lot named = expected;
             named.name = row.artName.empty() ? spacedName(row.lot.name) : row.artName;
             if (!named.name.empty() && named.name != expected.name)
-                currency = dialogCurrency(named, result, dialog->second);
+                currency = dialogCurrency(named, result, ru);
             if (currency)
                 expected = std::move(named);
             return currency;
         };
-        auto currency = readCurrency(true);
-        bool usedSdkTitle = false;
-        if (!currency && sameItem && ownsDialog && result.error.empty() && !result.currency.empty() &&
-            price_screen::equalText(result.button, dialog->second ? "Выставить" : "List Item")) {
-            const auto sdkTitle = priceDialogItemName(c, dialog->first, dialog->second);
-            if (!sdkTitle.empty()) {
-                result.item = sdkTitle;
-                currency = readCurrency(false);
-                usedSdkTitle = currency.has_value();
-            }
+        auto currency = readCurrency();
+        if (!currency && sameItem && !sdk.item.empty()) {
+            result.item = std::move(sdk.item);
+            result.itemFromSdk = true;
+            currency = readCurrency();
         }
         const bool beforeSelection = step == Step::reading || step == Step::readingMenu;
         const auto& expectedCurrency = beforeSelection ? current->before.currency : current->after.currency;
-        const auto matchesCurrency = [&](const std::string& actual, const std::string& expected) {
-            return price_screen::equalText(canonicalCurrency(actual), expected) ||
-                   (dialog->second && price_screen::equalText(actual, currencyName(expected, true)));
-        };
-        const bool currencyMatches = currency && matchesCurrency(*currency, expectedCurrency);
+        const bool currencyMatches = currency && matchesCurrency(*currency, expectedCurrency, dialog->second);
         if (!currencyMatches && !retriedDialog && !row.isLocked()) {
             retriedDialog = true;
             switch (step) {
@@ -261,10 +289,14 @@ void ShopController::advancePriceDialog(const PluginSDK::Context& c, ShopRow& ro
             Message reason;
             if (row.isLocked())
                 reason = Message("item is reserved", "лот занят");
-            else if (!result.error.empty()) {
-                if (result.error == "Недоступен компонент распознавания текста Windows.")
-                    reason = Message("Windows text recognition is unavailable.", result.error);
-                else if (result.error == "Не удалось прочитать изображение окна игры.")
+            else if (result.ocrUnavailable) {
+                reason = dialog->second
+                             ? Message("Price dialog text is unavailable. Install the Russian OCR language pack in Windows.",
+                                       "Текст окна цены недоступен. Установите русский компонент OCR в Windows.")
+                             : Message("Price dialog text is unavailable. Install an English OCR language pack in Windows.",
+                                       "Текст окна цены недоступен. Установите английский компонент OCR в Windows.");
+            } else if (!result.error.empty()) {
+                if (result.error == "Не удалось прочитать изображение окна игры.")
                     reason = Message("Could not read the game window image.", result.error);
                 else
                     reason = result.error;
@@ -286,7 +318,7 @@ void ShopController::advancePriceDialog(const PluginSDK::Context& c, ShopRow& ro
         if (step == Step::readingMenu) {
             const price_screen::Line* target = nullptr;
             for (const auto& option : result.options) {
-                if (!matchesCurrency(option.text, current->after.currency))
+                if (!matchesCurrency(option.text, current->after.currency, dialog->second))
                     continue;
                 if (target) {
                     cancelLot(c, Message("Skipped: ambiguous currency", "Пропущен: неоднозначная валюта"));
@@ -301,8 +333,18 @@ void ShopController::advancePriceDialog(const PluginSDK::Context& c, ShopRow& ro
                 return;
             }
             RECT client{};
+            bool verified = false;
+            if (target && target->element) {
+                const auto currentMenu = priceDialogText(c, dialog->first, dialog->second, true);
+                verified = std::any_of(currentMenu.options.begin(), currentMenu.options.end(), [&](const auto& option) {
+                    return option.element == target->element && samePoint(option.center, target->center) &&
+                           matchesCurrency(option.text, current->after.currency, dialog->second);
+                });
+            } else if (target) {
+                verified = labelAt(game, target->center, target->sample);
+            }
             if (!target || !GetClientRect(game, &client) || !PtInRect(&client, target->center) ||
-                !labelAt(game, target->center, target->sample) || !shop_input::click(game, target->center, false)) {
+                !verified || !shop_input::click(game, target->center, false)) {
                 cancelLot(c, Message("Skipped: could not select the currency",
                                      "Пропущен: не удалось выбрать валюту"));
                 return;
@@ -315,6 +357,9 @@ void ShopController::advancePriceDialog(const PluginSDK::Context& c, ShopRow& ro
         }
         retriedDialog = false;
         listButton = result.buttonCenter;
+        listButtonElement = result.buttonElement;
+        listedDialogName = result.itemFromSdk ? dialogName(result.item) : std::string{};
+        verifySdkCurrency = result.currencyFromSdk;
         buttonSample = std::move(result.buttonSample);
         if (step == Step::checkingCurrency) {
             focusAmount(c);
@@ -325,9 +370,9 @@ void ShopController::advancePriceDialog(const PluginSDK::Context& c, ShopRow& ro
                 price_screen::equalText(dialogName(result.item), dialogName(row.lot.base)) &&
                 (unidentified || (expected.rarity == 1 && !price_screen::equalText(dialogName(expected.name),
                                                                                    dialogName(result.item))));
-            const bool correctedBase = sameItem && matchesOcrBase(expected, dialogName(result.item));
+            const bool correctedBase = sameItem && !result.itemFromSdk && matchesOcrBase(expected, dialogName(result.item));
             const bool unnamedRare = expected.rarity == 2 && expected.name == expected.base;
-            if (usedSdkTitle || baseOnly || correctedBase || unnamedRare ||
+            if (result.itemFromSdk || baseOnly || correctedBase || unnamedRare ||
                 fieldAmount(result.amount) != current->before.amount) {
                 focusAmount(c, Step::selectingOriginal);
                 return;
@@ -407,7 +452,23 @@ void ShopController::advancePriceDialog(const PluginSDK::Context& c, ShopRow& ro
                           "Окно цены изменилось до подтверждения."));
             return;
         }
-        if (!PtInRect(&dialog->first, listButton) || !labelAt(game, listButton, buttonSample)) {
+        bool sdkUnchanged = true;
+        bool buttonUnchanged = false;
+        if (listButtonElement || !listedDialogName.empty() || verifySdkCurrency) {
+            const auto sdk = priceDialogText(c, dialog->first, dialog->second);
+            buttonUnchanged = sdk.buttonElement == listButtonElement && samePoint(sdk.buttonCenter, listButton) &&
+                              listButtonElement != 0;
+            sdkUnchanged = (listedDialogName.empty() || price_screen::equalText(dialogName(sdk.item), listedDialogName)) &&
+                           (!verifySdkCurrency || matchesCurrency(sdk.currency, current->after.currency, dialog->second));
+        }
+        if (!listButtonElement)
+            buttonUnchanged = labelAt(game, listButton, buttonSample);
+        if (!sdkUnchanged) {
+            abort(Message("The item or currency changed in the price dialog.",
+                          "Предмет или валюта в окне цены изменились."));
+            return;
+        }
+        if (!PtInRect(&dialog->first, listButton) || !buttonUnchanged) {
             abort(Message("List Item is no longer visible at the verified position. Queue stopped.",
                           "Кнопка выставления исчезла или сдвинулась. Очередь остановлена."));
             return;

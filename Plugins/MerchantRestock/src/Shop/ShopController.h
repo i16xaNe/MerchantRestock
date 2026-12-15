@@ -161,6 +161,9 @@ private:
     std::future<price_screen::Reading> reading;
     price_screen::Image buttonSample;
     POINT listButton{};
+    std::uintptr_t listButtonElement{};
+    std::string listedDialogName;
+    bool verifySdkCurrency{};
     std::optional<std::pair<RECT, bool>> dialog;
     Step step{Step::idle};
     Task task{Task::inspect};

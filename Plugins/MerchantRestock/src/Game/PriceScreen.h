@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -12,12 +13,16 @@ struct Line {
     std::string text;
     POINT center{};
     Image sample;
+    std::uintptr_t element{};
 };
 struct Reading {
     std::string item, amount, currency, button, error;
     std::vector<Line> options;
     POINT buttonCenter{};
     Image buttonSample;
+    std::uintptr_t buttonElement{};
+    bool ocrUnavailable{};
+    bool itemFromSdk{}, currencyFromSdk{};
 };
 struct OcrField {
     int x{}, y{}, width{}, height{};
@@ -45,4 +50,5 @@ bool sameLabel(const Image& expected, const Image& current);
 Reading read(const Image& image, RECT dialog, bool russian, bool menu, bool readAmount = true,
              DialogTextCache* cache = nullptr);
 bool equalText(const std::string& left, const std::string& right);
+std::string plainText(std::string text);
 }

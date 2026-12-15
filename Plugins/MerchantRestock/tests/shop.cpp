@@ -31,6 +31,7 @@ constexpr RareGear reportedGear[]{{"Havoc Mitts", "Runeforged Gleaming Cuffs",
                                    "Metadata/Items/Armours/Boots/DaggerfootShoes"}};
 const RareGear* rareGear{};
 std::vector<std::string> sdkDialogLines;
+bool sdkDialogControls = false, missingOcr = false, missingOcrControls = false;
 int unrelatedListingReads = 0, idleAmuletReads = 0;
 bool staleAmuletAmount = false;
 std::string amuletDialogTitle, beltCurrency = "Orb of Alchemy";
@@ -256,6 +257,12 @@ Image captureExact(HWND hwnd, RECT rect) {
     return img;
 }
 Reading read(const Image&, RECT, bool, bool readMenu, bool readAmount, DialogTextCache*) {
+    if (missingOcr) {
+        Reading result;
+        result.error = "No Windows OCR engine for the game language.";
+        result.ocrUnavailable = true;
+        return result;
+    }
     const char* item =
         secondSlot     ? (crossbow ? "Miracle Core Makeshift Crossbow" : "Legendary Rite Irradiated Tablet")
         : rareGear     ? rareGear->title
@@ -276,6 +283,11 @@ Reading read(const Image&, RECT, bool, bool readMenu, bool readAmount, DialogTex
                           {"Divine Orb", {480, 850}}};
     result.buttonCenter = listButton;
     result.buttonSample = textPatch(listButton);
+    if (missingOcrControls) {
+        result.button.clear();
+        result.currency.clear();
+        result.buttonSample = {};
+    }
     for (auto& option : result.options)
         option.sample = textPatch(option.center);
     return result;
@@ -1026,7 +1038,7 @@ void shopChecks() {
         return 1;
     };
     host.ui.read = [](uintptr_t n, UiElementAbi* out) {
-        if ((!fixture::crossbow && fixture::sdkDialogLines.empty()) || !fixture::popup ||
+        if ((!fixture::crossbow && !fixture::sdkDialogControls && fixture::sdkDialogLines.empty()) || !fixture::popup ||
             (n != 42 && n != 43))
             return 0;
         out->valid = out->is_visible = 1;
@@ -1034,7 +1046,14 @@ void shopChecks() {
         return 1;
     };
     host.ui.compute_screen_rect = [](uintptr_t n, float* x, float* y, float* w, float* h) {
-        if (!fixture::sdkDialogLines.empty()) {
+        if (fixture::sdkDialogControls && (n == 201 || n == 202 || n == 203 || n == 204)) {
+            *x = n == 202 ? 700.f : 420.f;
+            *y = n == 202 ? 669.f : n == 203 ? 806.f : n == 204 ? 841.f : 670.f;
+            *w = n == 202 ? 102.f : 120.f;
+            *h = 18.f;
+            return 1;
+        }
+        if (fixture::sdkDialogControls || !fixture::sdkDialogLines.empty()) {
             if (n != 42 && n != 43 && (n < 101 || n >= 101 + fixture::sdkDialogLines.size()))
                 return 0;
             *x = n == 43 ? 240.f : 480.f;
@@ -1059,19 +1078,34 @@ void shopChecks() {
         return 1;
     };
     host.ui.is_visible = [](uintptr_t n) {
-        return int(fixture::popup && (n == 43 || (n >= 101 && n < 101 + fixture::sdkDialogLines.size())));
+        const bool control = fixture::sdkDialogControls &&
+                             (n == 201 || (n == 202 && !fixture::hideListButton) ||
+                              (fixture::menu && (n == 203 || n == 204)));
+        return int(fixture::popup && (control || n == 43 ||
+                                     (n >= 101 && n < 101 + fixture::sdkDialogLines.size())));
     };
     host.ui.enumerate_children = [](uintptr_t n, PsdkUiChildVisitorFn visit, void* data) {
-        if (n == 43)
+        if (n == 43) {
             for (size_t i = fixture::sdkDialogLines.size(); i > 0; --i)
                 visit(100 + i, int(i - 1), data);
+            if (fixture::sdkDialogControls)
+                for (uintptr_t control = 201; control <= 204; ++control)
+                    visit(control, int(fixture::sdkDialogLines.size() + control - 201), data);
+        }
     };
     host.ui.get_text = [](uintptr_t n, char* buffer, size_t capacity) -> size_t {
-        if (n < 101 || n >= 101 + fixture::sdkDialogLines.size())
+        std::string_view line;
+        if (n >= 101 && n < 101 + fixture::sdkDialogLines.size())
+            line = fixture::sdkDialogLines[n - 101];
+        else if (fixture::sdkDialogControls && n >= 201 && n <= 204)
+            line = n == 201 ? fixture::fieldCurrency.c_str()
+                           : n == 202 ? "List Item" : n == 203 ? "Chaos Orb" : "Divine Orb";
+        else
             return 0;
-        const auto& line = fixture::sdkDialogLines[n - 101];
-        if (buffer && capacity > line.size())
-            memcpy(buffer, line.c_str(), line.size() + 1);
+        if (buffer && capacity > line.size()) {
+            memcpy(buffer, line.data(), line.size());
+            buffer[line.size()] = '\0';
+        }
         return line.size() + 1;
     };
     c.Ui.Init(&host.ui, &host);
@@ -1262,11 +1296,36 @@ void shopChecks() {
         if (!merchant::dialogCurrency(rare, text, false, base, false, true) ||
             merchant::dialogCurrency(rare, text, false, base, false, false))
             throw std::runtime_error("OCR error in a rare item's base must require the same item");
+        text.itemFromSdk = true;
+        if (merchant::dialogCurrency(rare, text, false, base, false, true))
+            throw std::runtime_error("OCR typo recovery accepted a different SDK title");
         text.item = std::string("Other Name ") + base;
         if (merchant::dialogCurrency(rare, text, false, base, false, true))
             throw std::runtime_error("different rare name on the same base was accepted");
     }
     checkCatalogDialogNames();
+    {
+        market::Lot rare;
+        rare.rarity = 2;
+        rare.name = rare.base = "Woven Cap";
+        price_screen::Reading title{"Maelström Crown Woven Cap", {}, "Божественная сфера", "Выставить"};
+        title.itemFromSdk = true;
+        if (merchant::dialogCurrency(rare, title, true) ||
+            merchant::dialogCurrency(rare, title, true, rare.base, false, true) != "Divine Orb")
+            throw std::runtime_error("an SDK rare title without a snapshot name requires a verified slot");
+        market::Lot clipboardLot = rare;
+        rare.name = "Maelstrom Crown";
+        clipboardLot.name = "<rgb(255,225,87)>{Maelström Crown}";
+        if (!merchant::matchesCopiedLot(rare, clipboardLot))
+            throw std::runtime_error("a clipboard title with markup and accents did not match");
+        clipboardLot.name = "Another Crown";
+        if (merchant::matchesCopiedLot(rare, clipboardLot))
+            throw std::runtime_error("a different clipboard title matched the same base");
+        bool known = false;
+        if (merchant::canonicalCurrency("Совершенная сфера возвышения", &known) != "Perfect Exalted Orb" ||
+            !known)
+            throw std::runtime_error("the SDK declined a known localized currency tier");
+    }
     for (int rarity : {0, 1, 2, 3}) {
         market::Lot hidden;
         hidden.rarity = rarity;
@@ -2415,6 +2474,52 @@ void shopChecks() {
         },
         "unreadable quiver title was not recovered from the dialog's SDK text");
     fixture::sdkDialogLines.clear();
+    const fixture::RareGear markedTitle{"Maelstrom Crown", "Woven Cap", "Unreadable item title",
+                                      "Metadata/Items/Armours/Helmets/WovenCap"};
+    fixture::rareGear = &markedTitle;
+    fixture::sdkDialogLines = {"<rgb(255,225,87)>{Maelström Crown Woven Cap}"};
+    fixture::missingOcr = true;
+    fixture::listed = 2;
+    const int sdkClicks = fixture::listClicks, sdkEdits = fixture::edits, sdkCopies = fixture::fieldCopies;
+    until([&] { return overlayText().find(markedTitle.name) != std::string::npos; }, "missing accented rare");
+    const auto discountRare = [&] {
+        ImGui::ActivateItemByID(ImHashStr("##lot", 0, firstRow));
+        frame();
+        ImGui::ActivateItemByID(ImHashStr("Снизить цену выбранных", 0, controls->ID));
+    };
+    discountRare();
+    until([&] { return overlayText().find("английский компонент OCR") != std::string::npos; },
+          "missing Windows OCR did not explain how to restore the language pack");
+    if (fixture::edits != sdkEdits || fixture::listClicks != sdkClicks)
+        throw std::runtime_error("edited a listing without either SDK controls or OCR");
+    fixture::sdkDialogControls = true;
+    discountRare();
+    until([&] {
+        return fixture::listClicks == sdkClicks + 1 && fixture::listed == 1 &&
+               overlayText().find("Подтверждено 1 из 1") != std::string::npos;
+    }, "colored and accented SDK title could not be repriced with Windows OCR disabled");
+    if (fixture::fieldCopies < sdkCopies + 2)
+        throw std::runtime_error("SDK repricing did not verify both the original and the entered amount");
+    discountRare();
+    until([&] {
+        return fixture::listClicks == sdkClicks + 2 && fixture::beltCurrency == "Chaos Orb" &&
+               overlayText().find("Подтверждено 1 из 1") != std::string::npos;
+    }, "currency could not be changed with Windows OCR disabled");
+    fixture::missingOcr = false;
+    fixture::sdkDialogLines.clear();
+    fixture::missingOcrControls = true;
+    const fixture::RareGear mixedDialog{"Storm Eye", "Woven Cap", "Storm Eye Woven Cap",
+                                       "Metadata/Items/Armours/Helmets/WovenCap"};
+    fixture::rareGear = &mixedDialog;
+    fixture::listed = 2;
+    fixture::beltCurrency = "Divine Orb";
+    until([&] { return overlayText().find(mixedDialog.name) != std::string::npos; }, "missing mixed-source rare");
+    discountRare();
+    until([&] {
+        return fixture::listClicks == sdkClicks + 3 && fixture::listed == 1 &&
+               overlayText().find("Подтверждено 1 из 1") != std::string::npos;
+    }, "missing OCR currency/button could not be recovered from Fixer");
+    fixture::sdkDialogControls = fixture::missingOcrControls = false;
     fixture::rareGear = nullptr;
     fixture::beltCurrency = "Orb of Alchemy";
     host.read_item_listing = nullptr;
